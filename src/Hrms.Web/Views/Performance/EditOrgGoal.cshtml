@@ -1,0 +1,34 @@
+@model OrgGoal
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New goal" : Model.Title;
+}
+<partial name="_Tabs" />
+<form asp-action="EditOrgGoal" asp-route-id="@Model.Id" method="post" class="card" style="max-width:860px">
+    <div class="card-header"><i class="bi bi-flag"></i> @(Model.Id == 0 ? "New company or department goal" : "Edit goal")</div>
+    <div class="card-body row g-3">
+        <div class="col-12"><label asp-for="Title" class="form-label req">Goal</label><input asp-for="Title" class="form-control" maxlength="300" placeholder="e.g. Grow gross written premium by 15%" /><span asp-validation-for="Title" class="field-validation-error"></span></div>
+        <div class="col-md-6"><label asp-for="DepartmentId" class="form-label">Level</label>
+            <select asp-for="DepartmentId" asp-items="ViewBag.Departments" class="form-select" id="dept"><option value="">Company-wide</option></select>
+            <span asp-validation-for="DepartmentId" class="field-validation-error"></span></div>
+        <div class="col-md-6" id="parentBox"><label asp-for="ParentId" class="form-label">Supports company goal</label>
+            <select asp-for="ParentId" asp-items="ViewBag.Parents" class="form-select"><option value="">—</option></select>
+            <span asp-validation-for="ParentId" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="Perspective" class="form-label"></label><select asp-for="Perspective" asp-items="Ui.EnumOptions<ScorecardPerspective>(Model.Perspective)" class="form-select"></select></div>
+        <div class="col-md-4"><label asp-for="StartDate" class="form-label">From</label><input asp-for="StartDate" type="date" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="DueDate" class="form-label">Due</label><input asp-for="DueDate" type="date" class="form-control" /><span asp-validation-for="DueDate" class="field-validation-error"></span></div>
+        <div class="col-md-6"><label asp-for="OwnerId" class="form-label">Accountable</label><select asp-for="OwnerId" asp-items="ViewBag.Owners" class="form-select"><option value="">—</option></select></div>
+        <div class="col-md-6"><label asp-for="Status" class="form-label"></label>
+            <select asp-for="Status" class="form-select">
+                <option value="@((int)GoalStatus.Active)">Active</option><option value="@((int)GoalStatus.Completed)">Completed</option><option value="@((int)GoalStatus.Cancelled)">Cancelled</option>
+            </select></div>
+        <div class="col-12"><label asp-for="Description" class="form-label">How success is measured</label><textarea asp-for="Description" class="form-control" rows="3" maxlength="2000"></textarea></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Goals">Cancel</a></div>
+</form>
+@section Scripts {
+<script>
+    const dept = document.getElementById("dept"), box = document.getElementById("parentBox");
+    const sync = () => box.style.display = dept.value ? "" : "none";
+    dept.addEventListener("change", sync); sync();
+</script>
+}

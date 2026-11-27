@@ -1,0 +1,63 @@
+@model List<Hrms.Web.Controllers.PerformanceController.CycleRow>
+@{
+    ViewData["Title"] = "Performance";
+    var canManage = Access.Can(Permissions.PerformanceManage);
+    var stages = Enum.GetValues<AppraisalStage>();
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Review cycles</h1><p>Each cycle is one appraisal round: a period, the people in it, the form they're rated on and the stage dates.</p></div>
+    @if (canManage && ViewBag.HasSetup) { <a class="btn btn-primary" asp-action="EditCycle"><i class="bi bi-plus-lg me-1"></i>New cycle</a> }
+</div>
+
+@if (!ViewBag.HasSetup)
+{
+    <div class="alert alert-info d-flex gap-3 align-items-center">
+        <i class="bi bi-info-circle fs-4"></i>
+        <div class="flex-grow-1">Before the first cycle, set up an appraisal form. The quickest way is to load the starter library on the <a asp-controller="PerformanceSetup" asp-action="Index">Rating scale</a> tab, then adjust it.</div>
+    </div>
+}
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3"><a class="card stat stat-link" asp-action="Goals"><div class="stat-icon tint-indigo"><i class="bi bi-bullseye"></i></div><div><div class="stat-value">@ViewBag.ActiveGoals</div><div class="stat-label">Agreed goals</div></div></a></div>
+    <div class="col-6 col-xl-3"><a class="card stat stat-link" asp-action="Goals" asp-route-status="@GoalStatus.Proposed"><div class="stat-icon tint-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value">@ViewBag.ProposedGoals</div><div class="stat-label">Goals waiting to be agreed</div></div></a></div>
+    <div class="col-6 col-xl-3"><a class="card stat stat-link" asp-action="Plans"><div class="stat-icon tint-rose"><i class="bi bi-life-preserver"></i></div><div><div class="stat-value">@ViewBag.OpenPlans</div><div class="stat-label">Open improvement plans</div></div></a></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-green"><i class="bi bi-chat-heart"></i></div><div><div class="stat-value">@ViewBag.Feedback</div><div class="stat-label">Feedback given in 30 days</div></div></div></div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Cycle</th><th>Status</th><th style="min-width:260px">Progress</th><th class="text-end">People</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var c = r.Cycle;
+                var done = r.Stages.Where(s => s.Key >= AppraisalStage.HrReview).Sum(s => s.Value);
+                <tr class="row-link" data-href="@Url.Action("Cycle", new { id = c.Id })">
+                    <td><div class="person-name">@c.Name</div><div class="person-sub">@c.Type.Humanize() · @Ui.Date(c.PeriodStart) – @Ui.Date(c.PeriodEnd) · @c.AppraisalTemplate?.Name form</div></td>
+                    <td><span class="badge @PerfUi.CycleBadge(c.Status)">@c.Status.Humanize()</span></td>
+                    <td>
+                        @if (r.Total > 0)
+                        {
+                            <div class="progress-stack" title="@string.Join(", ", stages.Where(s => r.Stages.ContainsKey(s)).Select(s => $"{PerfUi.StageLabel(s)}: {r.Stages[s]}"))">
+                                @foreach (var s in stages.Where(s => r.Stages.ContainsKey(s)))
+                                {
+                                    <span class="seg seg-@((int)s)" style="width:@(100.0 * r.Stages[s] / r.Total)%"></span>
+                                }
+                            </div>
+                            <div class="small text-muted mt-1">@done of @r.Total reviewed</div>
+                        }
+                        else { <span class="text-muted small">Nobody added yet</span> }
+                    </td>
+                    <td class="text-end fw-semibold">@r.Total</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-arrow-repeat"></i>No review cycles yet.</div> }
+    </div>
+</div>
+<div class="legend mt-2">
+    @foreach (var s in stages) { <span><span class="seg-dot seg-@((int)s)"></span>@PerfUi.StageLabel(s)</span> }
+</div>

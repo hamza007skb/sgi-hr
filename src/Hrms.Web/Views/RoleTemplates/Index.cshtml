@@ -1,0 +1,45 @@
+@model List<Hrms.Web.Controllers.RoleTemplatesController.Row>
+@{
+    ViewData["Title"] = "Role templates";
+    int companies = ViewBag.CompanyCount;
+}
+<div class="page-head">
+    <div><h1>Role templates</h1><p>The roles every new company starts with, besides its own locked Company administrator. Each company can then change them or add its own.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> New template</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Template</th><th>Allows</th><th class="text-end">Companies with it</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var summary = Permissions.Summary(Permissions.Parse(r.Template.Permissions), Permissions.Company);
+                <tr class="@(r.Template.IsActive ? "" : "text-muted")">
+                    <td style="min-width:220px"><a class="fw-semibold" asp-action="Edit" asp-route-id="@r.Template.Id">@r.Template.Name</a>
+                        @if (!r.Template.IsActive) { <span class="badge text-bg-secondary fw-normal ms-1">Off</span> }
+                        @if (r.Template.RequireTwoFactor) { <span class="badge text-bg-light border fw-normal ms-1"><i class="bi bi-shield-check"></i> 2-step</span> }
+                        @if (r.Template.Description is not null) { <div class="small text-muted">@r.Template.Description</div> }</td>
+                    <td class="perm-summary small">
+                        @if (summary.Count == 0) { <span class="text-muted">Self-service only</span> }
+                        @foreach (var (m, labels) in summary) { <span class="badge text-bg-light border me-1 mb-1">@m.Name: @string.Join(", ", labels)</span> }
+                    </td>
+                    <td class="text-end text-nowrap">@r.Companies <span class="text-muted">/ @companies</span></td>
+                    <td class="text-end text-nowrap">
+                        @if (r.MissingFrom > 0)
+                        {
+                            <form asp-action="AddToCompanies" asp-route-id="@r.Template.Id" method="post" class="d-inline" data-confirm="Add the role @r.Template.Name to the @r.MissingFrom compan@(r.MissingFrom == 1 ? "y" : "ies") that don't have it?">
+                                <button class="btn btn-sm btn-light border" title="Add to companies that don't have it"><i class="bi bi-plus-square me-1"></i>Add to @r.MissingFrom</button>
+                            </form>
+                        }
+                        <form asp-action="Delete" asp-route-id="@r.Template.Id" method="post" class="d-inline" data-confirm="Delete the template @r.Template.Name? Companies that have the role keep it.">
+                            <button class="btn btn-sm btn-light border text-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty">No templates: new companies start with just the Company administrator role.</div> }
+    </div>
+</div>

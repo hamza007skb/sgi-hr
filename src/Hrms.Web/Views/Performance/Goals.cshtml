@@ -1,0 +1,80 @@
+@model List<EmployeeGoal>
+@{
+    ViewData["Title"] = "Goals";
+    var orgGoals = (List<OrgGoal>)ViewBag.OrgGoals;
+    var aligned = (Dictionary<int, int>)ViewBag.AlignedCounts;
+    var status = ViewBag.Status as GoalStatus?;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+    var company = orgGoals.Where(g => g.DepartmentId is null).ToList();
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Goals</h1><p>Company goals cascade into department goals, and each employee's goals align to one of them.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="EditOrgGoal"><i class="bi bi-plus-lg me-1"></i>Company or department goal</a> }
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><i class="bi bi-diagram-3"></i> Company and department goals</div>
+    <div class="card-body">
+        @if (orgGoals.Count == 0)
+        {
+            <div class="empty py-2"><i class="bi bi-flag"></i>No company or department goals yet. Start with what the company wants to achieve this year; departments then set goals that support them.</div>
+        }
+        @foreach (var c in company)
+        {
+            <div class="goal-tree mb-3">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div><span class="badge text-bg-dark me-1">Company</span><strong>@c.Title</strong> <span class="chip ms-1">@c.Perspective.Humanize()</span>
+                        <div class="small text-muted">Due @Ui.Date(c.DueDate)@(c.Owner is null ? "" : $" · {c.Owner.FullName}") · @aligned.GetValueOrDefault(c.Id) employee goal(s)</div></div>
+                    @if (canManage) { <span class="text-nowrap"><a class="btn btn-sm btn-light" asp-action="EditOrgGoal" asp-route-parentId="@c.Id" title="Add a department goal under this"><i class="bi bi-diagram-2"></i></a> <a class="btn btn-sm btn-light" asp-action="EditOrgGoal" asp-route-id="@c.Id"><i class="bi bi-pencil"></i></a></span> }
+                </div>
+                @foreach (var d in orgGoals.Where(g => g.ParentId == c.Id))
+                {
+                    <div class="goal-branch d-flex justify-content-between align-items-start">
+                        <div><span class="badge badge-soft me-1">@d.Department?.Name</span>@d.Title
+                            <div class="small text-muted">Due @Ui.Date(d.DueDate)@(d.Owner is null ? "" : $" · {d.Owner.FullName}") · @aligned.GetValueOrDefault(d.Id) employee goal(s)</div></div>
+                        @if (canManage) { <a class="btn btn-sm btn-light" asp-action="EditOrgGoal" asp-route-id="@d.Id"><i class="bi bi-pencil"></i></a> }
+                    </div>
+                }
+            </div>
+        }
+        @foreach (var d in orgGoals.Where(g => g.DepartmentId is not null && g.ParentId is null))
+        {
+            <div class="goal-tree mb-2 d-flex justify-content-between align-items-start">
+                <div><span class="badge badge-soft me-1">@d.Department?.Name</span>@d.Title <span class="small text-muted">(not linked to a company goal)</span>
+                    <div class="small text-muted">Due @Ui.Date(d.DueDate) · @aligned.GetValueOrDefault(d.Id) employee goal(s)</div></div>
+                @if (canManage) { <a class="btn btn-sm btn-light" asp-action="EditOrgGoal" asp-route-id="@d.Id"><i class="bi bi-pencil"></i></a> }
+            </div>
+        }
+    </div>
+</div>
+
+<form method="get" class="d-flex flex-wrap gap-2 mb-3">
+    <input name="q" value="@ViewBag.Q" class="form-control" style="max-width:240px" placeholder="Search goals or people" />
+    <select name="departmentId" asp-items="ViewBag.Departments" class="form-select" style="max-width:220px" onchange="this.form.submit()"><option value="">All departments</option></select>
+    <select name="status" class="form-select" style="max-width:200px" asp-items="Ui.EnumOptions(status)" onchange="this.form.submit()"><option value="">All but cancelled</option></select>
+    <button class="btn btn-light border"><i class="bi bi-search"></i></button>
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Employee</th><th>Goal</th><th class="text-end">Weight</th><th>Target</th><th style="width:160px">Progress</th><th>Status</th><th>Due</th></tr></thead>
+            <tbody>
+            @foreach (var g in Model)
+            {
+                var p = Hrms.Web.Services.Performance.PerformanceService.ProgressOf(g);
+                <tr class="row-link" data-href="@Url.Action("Team", "MyPerformance", new { employeeId = g.EmployeeId })">
+                    <td class="text-nowrap"><div class="person-name">@g.Employee!.FullName</div><div class="person-sub">@(g.Employee.Department?.Name ?? "—")</div></td>
+                    <td><div>@g.Title</div>@if (g.OrgGoal is not null) { <div class="person-sub"><i class="bi bi-arrow-90deg-up"></i> @g.OrgGoal.Title</div> }</td>
+                    <td class="text-end">@g.Weight.ToString("0.##")%</td>
+                    <td class="small text-nowrap">@(g.Measure == GoalMeasure.Target ? $"{PerfUi.Value(g.Actual, g.Unit)} of {PerfUi.Value(g.Target, g.Unit)}" : "Milestones")</td>
+                    <td><div class="bar-track"><div class="bar-fill" style="width:@p%"></div></div><div class="small text-muted">@p% · <span class="text-@(g.Health == GoalHealth.OnTrack ? "success" : g.Health == GoalHealth.AtRisk ? "warning" : "danger")">@g.Health.Humanize()</span></div></td>
+                    <td><span class="badge @PerfUi.GoalStatusBadge(g.Status)">@g.Status.Humanize()</span></td>
+                    <td class="text-nowrap small">@Ui.Date(g.DueDate)</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-bullseye"></i>No employee goals match.</div> }
+    </div>
+</div>

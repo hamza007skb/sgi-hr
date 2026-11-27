@@ -1,0 +1,115 @@
+@{
+    ViewData["Title"] = "My performance";
+    var goals = (List<EmployeeGoal>)ViewBag.Goals;
+    var appraisals = (List<Appraisal>)ViewBag.Appraisals;
+    var feedback = (List<PerformanceFeedback>)ViewBag.Feedback;
+    var plans = (List<ImprovementPlan>)ViewBag.Plans;
+    var peers = (List<PeerFeedbackRequest>)ViewBag.PeerRequests;
+    var scale = (List<RatingLevel>)ViewBag.Scale;
+    int toReview = ViewBag.ToReview;
+    bool hasTeam = ViewBag.HasTeam;
+    var proposed = goals.Count(g => g.Status == GoalStatus.Proposed);
+    var active = goals.Where(g => g.Status is GoalStatus.Active or GoalStatus.Completed).ToList();
+    var weight = goals.Where(g => g.Status != GoalStatus.Completed || g.DueDate.Year == DateTime.Today.Year).GroupBy(g => g.AppraisalCycle?.Name ?? g.DueDate.Year.ToString())
+        .Select(x => (Key: x.Key, Weight: x.Sum(g => g.Weight))).ToList();
+    var openAppraisals = appraisals.Where(a => a.Stage is AppraisalStage.GoalSetting or AppraisalStage.SelfReview or AppraisalStage.Released).ToList();
+}
+<div class="page-head">
+    <div><h1>My performance</h1><p>Your goals, appraisals and the feedback you've received.</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (hasTeam) { <a class="btn btn-light border" asp-action="Team"><i class="bi bi-people me-1"></i>My team @if (toReview > 0) { <span class="badge text-bg-danger ms-1">@toReview</span> }</a> }
+        <a class="btn btn-light border" asp-action="Feedback"><i class="bi bi-chat-heart me-1"></i>Give feedback</a>
+        <a class="btn btn-primary" asp-action="EditGoal"><i class="bi bi-plus-lg me-1"></i>Propose a goal</a>
+    </div>
+</div>
+
+@foreach (var a in openAppraisals)
+{
+    var (icon, text, button) = a.Stage switch
+    {
+        AppraisalStage.GoalSetting => ("bi-bullseye", $"{a.AppraisalCycle!.Name}: agree your goals with {a.Reviewer?.FullName ?? "HR"}" + (a.AppraisalCycle.GoalSettingDue is { } d ? $" by {d:d MMM}" : "") + ".", "Open"),
+        AppraisalStage.SelfReview => ("bi-pencil-square", $"{a.AppraisalCycle!.Name}: your self-review is open" + (a.AppraisalCycle.SelfReviewDue is { } d2 ? $", due {d2:d MMM}" : "") + ".", "Start self-review"),
+        _ => ("bi-envelope-open", $"{a.AppraisalCycle!.Name}: your result is ready. Read it and acknowledge it.", "See result"),
+    };
+    <div class="alert alert-primary d-flex align-items-center gap-3">
+        <i class="bi @icon fs-4"></i><div class="flex-grow-1">@text</div>
+        <a class="btn btn-primary btn-sm" asp-action="Appraisal" asp-route-id="@a.Id">@button</a>
+    </div>
+}
+@foreach (var r in peers)
+{
+    <div class="alert alert-info d-flex align-items-center gap-3">
+        <i class="bi bi-people fs-4"></i><div class="flex-grow-1">@r.RequestedBy asked for your feedback on @r.Appraisal!.Employee!.FullName.</div>
+        <a class="btn btn-primary btn-sm" asp-action="Peer" asp-route-id="@r.Id">Give feedback</a>
+    </div>
+}
+@foreach (var p in plans.Where(p => p.IsOpen && p.AcknowledgedAtUtc is null))
+{
+    <div class="alert alert-warning d-flex align-items-center gap-3">
+        <i class="bi bi-life-preserver fs-4"></i><div class="flex-grow-1">An improvement plan has been set for you. Please read and acknowledge it.</div>
+        <a class="btn btn-warning btn-sm" asp-action="Plan" asp-route-id="@p.Id">Read the plan</a>
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="card mb-3">
+            <div class="card-header justify-content-between">
+                <span><i class="bi bi-bullseye"></i> My goals</span>
+                @if (proposed > 0)
+                {
+                    <form asp-action="SubmitGoals" method="post"><button class="btn btn-sm btn-primary"><i class="bi bi-send me-1"></i>Send @proposed proposed goal(s) to my manager</button></form>
+                }
+            </div>
+            <div class="card-body">
+                @if (weight.Any(w => w.Weight != 100 && w.Weight > 0))
+                {
+                    <div class="small text-muted mb-2"><i class="bi bi-info-circle"></i> Goal weights for each period should add up to 100%: @string.Join(" · ", weight.Select(w => $"{w.Key}: {w.Weight:0.##}%"))</div>
+                }
+                @foreach (var g in goals)
+                {
+                    <partial name="_GoalCard" model="g" view-data="@(new ViewDataDictionary(ViewData) { ["CanCheckIn"] = true, ["CanEdit"] = g.Status == GoalStatus.Proposed, ["CanRemove"] = g.Status == GoalStatus.Proposed })" />
+                }
+                @if (goals.Count == 0) { <div class="empty"><i class="bi bi-bullseye"></i>No goals yet. Propose your goals for the year; your manager agrees them.</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-clipboard-check"></i> My appraisals</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var a in appraisals)
+                {
+                    <a class="list-group-item list-group-item-action" asp-action="Appraisal" asp-route-id="@a.Id">
+                        <div class="d-flex justify-content-between"><span class="fw-semibold">@a.AppraisalCycle!.Name</span><span class="badge @PerfUi.StageBadge(a.Stage)">@PerfUi.StageLabel(a.Stage)</span></div>
+                        <div class="small text-muted">@Ui.Date(a.AppraisalCycle.PeriodStart) – @Ui.Date(a.AppraisalCycle.PeriodEnd)</div>
+                        @if (a.Stage >= AppraisalStage.Released) { <div class="mt-1">@PerfUi.Rating(a.FinalRating, scale)</div> }
+                    </a>
+                }
+                @if (appraisals.Count == 0) { <li class="list-group-item text-muted small">No appraisals yet.</li> }
+            </ul>
+        </div>
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-chat-heart"></i> Feedback I've received</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var f in feedback)
+                {
+                    <li class="list-group-item small"><i class="bi @PerfUi.FeedbackIcon(f.Kind) me-1"></i><strong>@f.FromName</strong> <span class="text-muted">· @Ui.Date(f.CreatedAtUtc)</span><div class="mt-1" style="white-space:pre-line">@f.Text</div></li>
+                }
+                @if (feedback.Count == 0) { <li class="list-group-item text-muted small">Nothing yet.</li> }
+            </ul>
+        </div>
+        @if (plans.Count > 0)
+        {
+            <div class="card">
+                <div class="card-header"><i class="bi bi-life-preserver"></i> Improvement plans</div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var p in plans)
+                    {
+                        <a class="list-group-item list-group-item-action small" asp-action="Plan" asp-route-id="@p.Id">@Ui.Date(p.StartDate) – @Ui.Date(p.EndDate) <span class="badge @PerfUi.PlanBadge(p.Status) ms-1">@p.Status.Humanize()</span></a>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>

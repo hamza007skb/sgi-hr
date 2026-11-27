@@ -1,0 +1,99 @@
+@{
+    ViewData["Title"] = "Push notifications";
+    var saved = (Hrms.Web.Data.PushSettingsRecord?)ViewBag.Saved;
+    var rows = (List<Hrms.Web.Controllers.PlatformSettingsController.PushRow>)ViewBag.Rows;
+    var row = (Hrms.Web.Controllers.PlatformSettingsController.PushRow)ViewBag.Row;
+    int phones = ViewBag.Phones, people = ViewBag.People;
+    var hasKey = saved?.ProtectedSecret is not null;
+    string Status(Hrms.Web.Controllers.PlatformSettingsController.PushRow r) => r.Saved switch
+    {
+        null or { ProtectedSecret: null } => "Not set up",
+        { Enabled: false } => "Off",
+        var s => $"On · {s.ProjectId}"
+    };
+}
+<div class="page-head">
+    <div><h1>Push notifications</h1><p>Alerts on employees' phones from the mobile app: leave and attendance decisions, requests waiting for approval, and payslips ready. Each company sends them with its own Google Firebase key; nothing is shared between companies.</p></div>
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <label for="whose" class="form-label mb-0 fw-semibold">Notifications of</label>
+    <select id="whose" class="form-select w-auto" onchange="location.href=this.value">
+        @foreach (var r in rows)
+        {
+            <option value="@Url.Action("Push", new { companyId = r.CompanyId })" selected="@(r.CompanyId == row.CompanyId)">@r.Name@(r.IsActive ? "" : " (inactive)") · @Status(r)</option>
+        }
+    </select>
+</div>
+@if (!hasKey)
+{
+    <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i><strong>@row.Name has no Firebase key yet</strong>, so its staff get no notifications on their phones. Upload its key below and switch sending on.</div>
+}
+else if (saved is not null)
+{
+    <div class="small text-muted mb-3">Last changed @Ui.Date(saved.UpdatedAtUtc ?? saved.CreatedAtUtc)@(saved.UpdatedBy is null ? "" : $" by {saved.UpdatedBy}").</div>
+}
+<div class="row g-3">
+<div class="col-xl-8">
+<form asp-action="Push" method="post" enctype="multipart/form-data" id="pushForm">
+    <input type="hidden" name="companyId" value="@row.CompanyId" />
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-bell"></i> Sending: @row.Name</div>
+        <div class="card-body">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="enabled" name="enabled" value="true" checked="@(saved?.Enabled == true)" />
+                <label class="form-check-label fw-semibold" for="enabled">Send push notifications to @row.Name's staff</label>
+            </div>
+            <div class="small text-muted mt-1">Phones get notifications only while this is on and a Firebase key is loaded. Emails are not affected.</div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-key"></i> Firebase key</div>
+        <div class="card-body">
+            @if (hasKey)
+            {
+                <div class="alert alert-light border small mb-3"><i class="bi bi-check-circle text-success me-1"></i>A key is loaded for project <strong>@saved!.ProjectId</strong> (<code>@saved.ClientEmail</code>). Upload another only to replace it.</div>
+            }
+            <label class="form-label" for="keyFile">Service-account key (.json)</label>
+            <input class="form-control" type="file" id="keyFile" name="keyFile" accept=".json,application/json" />
+            <details class="mt-2 small"><summary class="text-muted">or paste its contents</summary>
+                <textarea class="form-control font-monospace small mt-2" name="keyJson" rows="5" placeholder='{ "type": "service_account", "project_id": "...", ... }'></textarea></details>
+            <div class="form-text">Firebase console → <em>Project settings</em> → <em>Service accounts</em> → <em>Generate new private key</em>. It's stored encrypted and never shown again. Treat the file as a secret: it can send notifications to every phone with the app.</div>
+            <div class="form-text"><i class="bi bi-info-circle me-1"></i>The key must come from the <strong>same Firebase project as the app @row.Name's staff install</strong>. Staff using the standard SGI HRMS app need that app's project key; a company with its own branded app uses its own project.</div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+            <button class="btn btn-primary" name="test" value="false"><i class="bi bi-check2 me-1"></i>Save</button>
+            <div class="d-flex flex-wrap gap-2 align-items-end ms-md-auto">
+                <div><label class="form-label small mb-1" for="testTo">Send a test to the phones of</label><input class="form-control" type="email" id="testTo" name="testTo" value="@ViewBag.TestTo" style="min-width:240px" placeholder="someone@company.com" />
+                    <div class="form-text">Someone in @row.Name who has the app.</div></div>
+                <button class="btn btn-outline-primary" name="test" value="true"><i class="bi bi-send me-1"></i>Save and send a test</button>
+            </div>
+        </div>
+    </div>
+</form>
+</div>
+<div class="col-xl-4">
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-phone"></i> @row.Name's phones</div>
+        <div class="card-body small">
+            <div class="d-flex justify-content-between"><span>Phones registered</span><strong>@phones</strong></div>
+            <div class="d-flex justify-content-between"><span>People</span><strong>@people</strong></div>
+            <div class="text-muted mt-2">A phone registers when someone signs in to the app (version 1.1 or later) and allows notifications. Signing out removes it.</div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><i class="bi bi-lightbulb"></i> Setting up Firebase</div>
+        <div class="card-body small">
+            <ol class="ps-3 mb-0">
+                <li>In the <a href="https://console.firebase.google.com" target="_blank" rel="noopener">Firebase console</a>, open the project of the app this company's staff use (or create one for a company with its own app, and add an <strong>Android app</strong> with that app's package name).</li>
+                <li>Its <code>google-services.json</code> goes into the app when it is built; it is not uploaded here.</li>
+                <li>Generate the service-account key (above) and upload it here, then switch sending on.</li>
+                <li>Use <em>Save and send a test</em> with the email of someone in this company who is signed in to the app.</li>
+            </ol>
+        </div>
+    </div>
+</div>
+</div>

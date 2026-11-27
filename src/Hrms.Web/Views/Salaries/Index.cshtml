@@ -1,0 +1,70 @@
+@model List<Hrms.Web.Controllers.SalariesController.Row>
+@{
+    ViewData["Title"] = "Salaries";
+    var company = (Company)ViewBag.Company;
+    var currency = company.CurrencyCode;
+    bool missing = ViewBag.Missing;
+    var onScales = company.SalarySystem == SalarySystem.PayScale || Model.Any(r => r.Current?.Basis == SalarySystem.PayScale);
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var nextDecember = new DateOnly(today > new DateOnly(today.Year, 12, 1) ? today.Year + 1 : today.Year, 12, 1);
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Salaries</h1><p>@Model.Count employees · total monthly @(onScales ? "gross and basic pay" : "gross") @currency @Ui.Money(Model.Sum(r => r.Current?.GrossSalary ?? 0))</p></div>
+    @if (onScales)
+    {
+        <button class="btn btn-light border" data-bs-toggle="collapse" data-bs-target="#incrementBox"><i class="bi bi-graph-up-arrow me-1"></i>Annual increment</button>
+    }
+</div>
+@if (onScales)
+{
+    <form asp-action="AnnualIncrement" method="post" class="card mb-3 collapse" id="incrementBox" data-confirm="Move everyone on a pay scale up one stage from the date chosen?">
+        <div class="card-body d-flex flex-wrap gap-3 align-items-end">
+            <div><label class="form-label" for="effectiveFrom">Effective from</label><input id="effectiveFrom" name="effectiveFrom" type="date" class="form-control" value="@nextDecember.ToString("yyyy-MM-dd")" required /></div>
+            <button class="btn btn-primary">Grant one increment</button>
+            <div class="small text-muted" style="max-width:520px">Everyone on a pay scale moves up one stage, as a dated revision. People at the top of their scale, on a lump sum, or already revised on or after this date are left as they are.</div>
+        </div>
+    </form>
+}
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label" for="q">Employee</label><input id="q" name="q" value="@ViewBag.Q" class="form-control" placeholder="Name or code" /></div>
+        <div class="col-md-4"><label class="form-label" for="departmentId">Department</label><select id="departmentId" name="departmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">All</option></select></div>
+        <div class="col-md-2"><div class="form-check"><input class="form-check-input" type="checkbox" id="missing" name="missing" value="true" checked="@missing" /><label class="form-check-label" for="missing">No salary only</label></div></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-primary">Filter</button></div>
+    </div>
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Employee</th><th>Grade</th>@if (onScales) { <th>Paid on</th> }<th class="text-end">@(onScales ? "Gross / basic" : "Monthly gross") (@currency)</th><th>Effective</th><th>@(onScales ? "Scale" : "Grade range")</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var e = r.Employee;
+                var cur = r.Current;
+                var scale = Hrms.Core.Payroll.PayScale.Of(cur?.Basis == SalarySystem.PayScale ? cur.Grade : e.Grade);
+                var outOfBand = cur is { Basis: SalarySystem.Individual } && e.Grade is { } g && ((g.MinSalary is { } min && cur.GrossSalary < min) || (g.MaxSalary is { } max && cur.GrossSalary > max));
+                // Promoted, but no revision (current or coming) pays on the new grade yet.
+                var gradeMoved = cur is { Basis: SalarySystem.PayScale } && e.GradeId is not null && cur.GradeId != e.GradeId && r.Next?.GradeId != e.GradeId;
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = e.Id })">
+                    <td><div class="person">@Html.Avatar(e, "avatar-sm")<div><div class="person-name">@e.FullName</div><div class="person-sub">@e.EmployeeCode · @e.Designation?.Title</div></div></div></td>
+                    <td>@(e.Grade?.Name ?? "—")@if (gradeMoved) { <i class="bi bi-exclamation-triangle text-warning ms-1" title="Paid on @cur!.Grade?.Name; revise the salary to pay on the new grade"></i> }</td>
+                    @if (onScales)
+                    {
+                        <td class="small">@if (cur is null) { <span>—</span> } else if (cur.Basis == SalarySystem.PayScale) { <span>@cur.Grade?.Name, stage @cur.Stage@(scale is { } s && cur.Stage >= s.Stages ? " (max)" : "")</span> } else { <span class="text-muted">Lump sum</span> }
+                            @if (r.Next is { } next) { <div class="text-info-emphasis">→ @Hrms.Web.Services.Payroll.SalaryService.Describe(next) from @Ui.Date(next.EffectiveFrom)</div> }</td>
+                    }
+                    <td class="text-end fw-semibold">@if (cur is null) { <span class="badge text-bg-danger">Not set</span> } else { @Ui.Money(cur.GrossSalary) }</td>
+                    <td>@Ui.Date(cur?.EffectiveFrom)</td>
+                    <td class="small @(outOfBand ? "text-warning-emphasis fw-semibold" : "text-muted")">
+                        @if (scale is { } sc) { @sc.ToString() }
+                        else if (e.Grade?.MinSalary is not null) { @Ui.Money(e.Grade.MinSalary) <text>–</text> @Ui.Money(e.Grade.MaxSalary) }
+                        @if (outOfBand) { <i class="bi bi-exclamation-triangle ms-1" title="Outside the grade's range"></i> }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty">Nobody matches.</div> }
+    </div>
+</div>

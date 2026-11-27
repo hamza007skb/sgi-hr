@@ -1,0 +1,28 @@
+@{
+    ViewData["Title"] = "Add candidate";
+}
+<partial name="_Tabs" />
+<form asp-action="AddCandidate" method="post" enctype="multipart/form-data" style="max-width:900px">
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-person-plus"></i> Add a candidate</div>
+        <div class="card-body row g-3">
+            <div class="col-md-6"><label class="form-label req" for="jobId">Job</label><select id="jobId" name="jobId" class="form-select" asp-items="ViewBag.Jobs" required><option value="">— Select —</option></select></div>
+            <div class="col-md-3"><label class="form-label" for="source">Source</label><select id="source" name="source" class="form-select" asp-items="Ui.EnumOptions<CandidateSource>(CandidateSource.Referral)"></select></div>
+            <div class="col-md-3"><label class="form-label" for="referredById">Referred by</label><select id="referredById" name="referredById" class="form-select" asp-items="ViewBag.Employees"><option value="">—</option></select></div>
+            <div class="col-md-4"><label class="form-label req" for="firstName">First name</label><input id="firstName" name="firstName" class="form-control" required /></div>
+            <div class="col-md-4"><label class="form-label" for="lastName">Last name</label><input id="lastName" name="lastName" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label req" for="email">Email</label><input id="email" name="email" type="email" class="form-control" required /></div>
+            <div class="col-md-4"><label class="form-label" for="phone">Phone</label><input id="phone" name="phone" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label" for="city">City</label><input id="city" name="city" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label" for="experienceYears">Experience (years)</label><input id="experienceYears" name="experienceYears" type="number" step="0.5" min="0" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label" for="currentTitle">Current title</label><input id="currentTitle" name="currentTitle" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label" for="currentEmployer">Current employer</label><input id="currentEmployer" name="currentEmployer" class="form-control" /></div>
+            <div class="col-md-2"><label class="form-label" for="expectedSalary">Expected salary</label><input id="expectedSalary" name="expectedSalary" type="number" step="1000" min="0" class="form-control" /></div>
+            <div class="col-md-2"><label class="form-label" for="noticePeriodDays">Notice (days)</label><input id="noticePeriodDays" name="noticePeriodDays" type="number" min="0" class="form-control" /></div>
+            <div class="col-md-6"><label class="form-label" for="cv">CV (PDF or Word)</label><input id="cv" name="cv" type="file" accept=".pdf,.doc,.docx" class="form-control" /></div>
+            <div class="col-md-6"><label class="form-label" for="notes">Notes</label><input id="notes" name="notes" class="form-control" placeholder="How you met them, first impressions…" /></div>
+            <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="consent" name="consent" value="true" required /><label class="form-check-label" for="consent">The candidate agreed to their details being kept for recruitment.</label></div></div>
+        </div>
+    </div>
+    <div class="d-flex gap-2"><button class="btn btn-primary">Add candidate</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

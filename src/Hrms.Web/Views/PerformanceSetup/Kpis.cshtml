@@ -1,0 +1,44 @@
+@model List<Kpi>
+@{
+    ViewData["Title"] = "KPIs";
+    var inUse = (Dictionary<int, int>)ViewBag.InUse;
+    var perspective = ViewBag.Perspective as ScorecardPerspective?;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+}
+<partial name="~/Views/Performance/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>KPI library</h1><p>Measures that goals are set against. Each has a unit, a direction and a usual target, grouped by balanced-scorecard perspective.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="EditKpi"><i class="bi bi-plus-lg me-1"></i>Add KPI</a> }
+</div>
+<form method="get" class="d-flex flex-wrap gap-2 mb-3">
+    <input name="q" value="@ViewBag.Q" class="form-control" style="max-width:240px" placeholder="Search KPIs" />
+    <select name="departmentId" asp-items="ViewBag.Departments" class="form-select" style="max-width:220px" onchange="this.form.submit()"><option value="">All departments</option></select>
+    <select name="perspective" class="form-select" style="max-width:220px" asp-items="Ui.EnumOptions(perspective)" onchange="this.form.submit()"><option value="">All perspectives</option></select>
+    <button class="btn btn-light border"><i class="bi bi-search"></i></button>
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>KPI</th><th>Department</th><th>Perspective</th><th>Better when</th><th class="text-end">Usual target</th><th class="text-end">Goals</th><th>Status</th>@if (canManage) { <th></th> }</tr></thead>
+            <tbody>
+            @foreach (var k in Model)
+            {
+                <tr class="@(canManage ? "row-link" : "")" data-href="@(canManage ? Url.Action("EditKpi", new { id = k.Id }) : null)">
+                    <td><div class="person-name">@k.Name</div>@if (k.Formula is not null) { <div class="person-sub">@k.Formula</div> }</td>
+                    <td>@(k.Department?.Name ?? "Any")</td>
+                    <td><span class="chip">@k.Perspective.Humanize()</span></td>
+                    <td class="text-nowrap">@(k.Direction == KpiDirection.HigherIsBetter ? "Higher" : "Lower") <i class="bi @(k.Direction == KpiDirection.HigherIsBetter ? "bi-arrow-up text-success" : "bi-arrow-down text-primary")"></i></td>
+                    <td class="text-end text-nowrap">@PerfUi.Value(k.DefaultTarget, k.Unit)</td>
+                    <td class="text-end">@inUse.GetValueOrDefault(k.Id)</td>
+                    <td>@if (k.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    @if (canManage)
+                    {
+                        <td class="text-end"><form asp-action="DeleteKpi" asp-route-id="@k.Id" method="post" data-confirm="Delete KPI '@k.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                    }
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-speedometer2"></i>No KPIs here yet. Add one, or load the starter library from the Rating scale tab.</div> }
+    </div>
+</div>

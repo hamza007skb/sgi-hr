@@ -1,0 +1,101 @@
+@model List<PayrollRun>
+@{
+    ViewData["Title"] = "Payroll";
+    int noSalary = ViewBag.NoSalary;
+    bool hasTax = ViewBag.HasTaxTable;
+    var today = DateTime.Today;
+    var branches = (List<Branch>)ViewBag.Branches;
+    var gaps = (List<string>)ViewBag.Gaps;
+    // The month to offer: the latest one again while it is being run in parts and some people are left.
+    var latest = Model.Count == 0 ? (DateOnly?)null : new DateOnly(Model[0].Year, Model[0].Month, 1);
+    var unfinished = latest is { } l && ((HashSet<(int Year, int Month)>)ViewBag.Unfinished).Contains((l.Year, l.Month));
+    var nextMonth = latest is null ? new DateOnly(today.Year, today.Month, 1) : unfinished ? latest.Value : latest.Value.AddMonths(1);
+    string For(PayrollRun r) { var s = Hrms.Web.Services.Payroll.PayrollService.Scope(r); return char.ToUpperInvariant(s[0]) + s[1..]; }
+}
+<partial name="_Tabs" />
+@if (ViewBag.ScopedTotals is true)
+{
+    <div class="alert alert-light border small py-2"><i class="bi bi-funnel me-1"></i>Totals cover only the employees you can see, not the whole company.</div>
+}
+<div class="page-head">
+    <div><h1>Payroll runs</h1><p>One run per month for everyone, or separate runs per branch or employment types (say, Permanent and Probation in one, Contract in another): calculate, review, approve, pay.</p></div>
+    <form asp-action="Create" method="post" class="d-flex gap-2 align-items-end">
+        <div><label class="form-label" for="month">Month</label><input id="month" type="month" class="form-control" value="@nextMonth.ToString("yyyy-MM")" required
+            onchange="const [y, m] = this.value.split('-'); this.form.year.value = y; this.form.monthNo.value = +m;" /></div>
+        <input type="hidden" name="year" value="@nextMonth.Year" /><input type="hidden" id="monthNo" name="month" value="@nextMonth.Month" />
+        @if (branches.Count > 1)
+        {
+            <div><label class="form-label" for="branchId">For</label>
+                <select id="branchId" name="branchId" class="form-select">
+                    <option value="">All branches</option>
+                    @foreach (var b in branches) { <option value="@b.Id">@b.Name</option> }
+                </select></div>
+        }
+        @* Several types can share one run (say Permanent and Probation); none ticked pays every type. *@
+        <div class="dropdown" id="employmentTypes"><label class="form-label" for="employmentTypesButton">Employees</label>
+            <button type="button" id="employmentTypesButton" class="form-select text-start text-truncate" style="width:15rem" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">All types</button>
+            <div class="dropdown-menu p-1" style="min-width:15rem">
+                @foreach (var t in Enum.GetValues<EmploymentType>())
+                {
+                    <label class="dropdown-item d-flex align-items-center gap-2 rounded"><input class="form-check-input m-0" type="checkbox" name="employmentTypes" value="@t" data-label="@t.Humanize()" />@t.Humanize()</label>
+                }
+                <div class="dropdown-divider"></div>
+                <div class="d-flex justify-content-between align-items-center px-2 pb-1 small">
+                    <span class="text-muted">None ticked: all types</span>
+                    <button type="button" class="btn btn-link btn-sm p-0" data-clear>Clear</button>
+                </div>
+            </div>
+        </div>
+        <script>
+            (() => {
+                const box = document.getElementById("employmentTypes"), button = box.querySelector("button[data-bs-toggle]");
+                const boxes = [...box.querySelectorAll("input[type=checkbox]")];
+                const show = () => {
+                    const ticked = boxes.filter(b => b.checked).map(b => b.dataset.label);
+                    button.textContent = ticked.length === 0 || ticked.length === boxes.length ? "All types" : ticked.join(", ");
+                    button.title = button.textContent;
+                };
+                boxes.forEach(b => b.addEventListener("change", show));
+                box.querySelector("[data-clear]").addEventListener("click", () => { boxes.forEach(b => b.checked = false); show(); });
+                show();
+            })();
+        </script>
+        <button class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Start payroll</button>
+    </form>
+</div>
+@foreach (var gap in gaps)
+{
+    <div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-diagram-3"></i><div>@gap</div></div>
+}
+@if (noSalary > 0)
+{
+    <div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-exclamation-triangle"></i><div><strong>@noSalary current employee(s)</strong> have no salary yet and will show as errors. <a asp-controller="Salaries" asp-action="Index" asp-route-missing="true">Set their salaries</a>.</div></div>
+}
+@if (!hasTax)
+{
+    <div class="alert alert-info d-flex gap-2 align-items-center"><i class="bi bi-info-circle"></i><div>No income-tax table is set up, so no tax will be deducted. <a asp-controller="TaxTables" asp-action="Edit">Add your tax brackets</a>.</div></div>
+}
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Month</th><th>For</th><th>Status</th><th class="text-end">Employees</th><th class="text-end">Gross</th><th class="text-end">Deductions</th><th class="text-end">Net pay</th><th class="text-end">Employer cost</th><th>Approved</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Run", new { id = r.Id })">
+                    <td class="person-name">@r.PeriodStart.ToString("MMMM yyyy")</td>
+                    <td>@For(r)</td>
+                    <td><span class="badge @Ui.RunBadge(r.Status)">@r.Status</span>@if (r.PaidOn is { } p) { <span class="small text-muted ms-1">@Ui.Date(p)</span> }</td>
+                    <td class="text-end">@(r.Status == PayrollRunStatus.Draft ? "—" : r.EmployeeCount)</td>
+                    <td class="text-end">@(r.Status == PayrollRunStatus.Draft ? "—" : Ui.Money(r.TotalGross))</td>
+                    <td class="text-end">@(r.Status == PayrollRunStatus.Draft ? "—" : Ui.Money(r.TotalDeductions))</td>
+                    <td class="text-end fw-semibold">@(r.Status == PayrollRunStatus.Draft ? "—" : Ui.Money(r.TotalNet))</td>
+                    <td class="text-end">@(r.Status == PayrollRunStatus.Draft ? "—" : Ui.Money(r.TotalEmployerCost))</td>
+                    <td class="small">@(r.ApprovedBy ?? "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-cash-stack"></i>No payroll yet. Start one for this month.</div> }
+    </div>
+</div>

@@ -1,0 +1,65 @@
+@model List<LeaveRequest>
+@using Hrms.Core.Contracts
+@{
+    ViewData["Title"] = "Approvals";
+    var corrections = (List<AttendanceRegularization>)ViewBag.Corrections;
+    var balances = (Dictionary<int, LeaveBalanceDto?>)ViewBag.Balances;
+}
+<div class="page-head">
+    <div><h1>Approvals</h1><p>@(Access.CanAny(Permissions.LeaveApprove, Permissions.AttendanceApprove) ? "Pending requests you can decide" : "Requests from your team") · @(Model.Count + corrections.Count) waiting</p></div>
+</div>
+<div class="row g-3">
+    <div class="col-xl-7">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-calendar2-check"></i> Leave (@Model.Count)</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var r in Model)
+                    {
+                        var b = balances.GetValueOrDefault(r.Id);
+                        <li class="d-block py-3">
+                            <div class="d-flex flex-wrap gap-2 justify-content-between">
+                                <div class="person">@Html.Avatar(r.Employee!)<div><div class="person-name">@r.Employee!.FullName</div>
+                                    <div class="person-sub"><span class="leave-chip" style="background:@r.LeaveType?.Color"></span>@r.LeaveType?.Name · <strong>@r.Days.ToString("0.#") day(s)</strong> · @r.FromDate.ToString("ddd dd MMM")@(r.ToDate != r.FromDate ? $" – {r.ToDate:ddd dd MMM}" : "")@(r.IsHalfDay ? $" ({r.HalfDaySession.Humanize().ToLowerInvariant()})" : "")</div></div></div>
+                                @if (b is not null && !b.Unlimited)
+                                {
+                                    <span class="small @(b.Available < 0 ? "text-danger" : "text-muted")" title="After this request">Balance after: <strong>@b.Available.ToString("0.#")</strong></span>
+                                }
+                            </div>
+                            <div class="small my-2">“@r.Reason”</div>
+                            <form asp-action="Leave" asp-route-id="@r.Id" method="post" class="d-flex flex-wrap gap-2">
+                                <input name="note" class="form-control form-control-sm" style="max-width:280px" placeholder="Note (required to reject)" />
+                                <button name="approve" value="true" class="btn btn-sm btn-success"><i class="bi bi-check-lg me-1"></i>Approve</button>
+                                <button name="approve" value="false" class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg me-1"></i>Reject</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+                @if (Model.Count == 0) { <div class="empty"><i class="bi bi-check2-all"></i>No leave waiting.</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-5">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-pencil-square"></i> Attendance corrections (@corrections.Count)</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var c in corrections)
+                    {
+                        <li class="d-block py-3">
+                            <div class="person mb-1">@Html.Avatar(c.Employee!, "avatar-sm")<div><div class="person-name">@c.Employee!.FullName</div>
+                                <div class="person-sub">@c.Date.ToString("ddd dd MMM") · in @(c.CheckIn?.ToString("HH:mm") ?? "—") · out @(c.CheckOut?.ToString("HH:mm") ?? "—")</div></div></div>
+                            <div class="small my-2">“@c.Reason” · <a asp-controller="Attendance" asp-action="Employee" asp-route-id="@c.EmployeeId" asp-route-year="@c.Date.Year" asp-route-month="@c.Date.Month">see punches</a></div>
+                            <form asp-action="Correction" asp-route-id="@c.Id" method="post" class="d-flex flex-wrap gap-2">
+                                <input name="note" class="form-control form-control-sm" style="max-width:200px" placeholder="Note" />
+                                <button name="approve" value="true" class="btn btn-sm btn-success">Approve</button>
+                                <button name="approve" value="false" class="btn btn-sm btn-outline-danger">Reject</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+                @if (corrections.Count == 0) { <div class="empty"><i class="bi bi-check2-all"></i>No corrections waiting.</div> }
+            </div>
+        </div>
+    </div>
+</div>

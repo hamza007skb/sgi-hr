@@ -1,0 +1,65 @@
+@{
+    ViewData["Title"] = "Import employees";
+    var canSeePay = ViewBag.CanEditPay is true; // the salary columns set pay, so they need Salaries: Manage
+    var columns = Hrms.Web.Services.Employees.EmployeeImporter.Columns.Where(c => canSeePay || !c.Pay).ToList();
+}
+<div class="page-head">
+    <div><h1>Import employees</h1><p>Add your existing staff in one go from an Excel sheet.</p></div>
+    <div><a class="btn btn-light border" asp-action="Index"><i class="bi bi-arrow-left me-1"></i>Employees</a></div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-1-circle"></i> Download the template</div>
+            <div class="card-body">
+                <p class="small text-muted mb-3">An Excel sheet with every column, dropdowns for branches, departments, designations and the other choices, and an instructions sheet.</p>
+                <a class="btn btn-light border" asp-action="ImportTemplate"><i class="bi bi-file-earmark-excel me-1"></i>Download template</a>
+            </div>
+        </div>
+        <form asp-action="Import" method="post" enctype="multipart/form-data" class="card">
+            <div class="card-header"><i class="bi bi-2-circle"></i> Upload the filled-in sheet</div>
+            <div class="card-body">
+                <input type="file" name="file" accept=".xlsx" class="form-control mb-3" required />
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" name="createMissing" value="true" id="createMissing" checked />
+                    <label class="form-check-label" for="createMissing">Create departments and designations that aren't in HRMS yet</label>
+                    <div class="form-text mt-0">Untick to treat an unknown name as a mistake instead. Branches, grades and shifts must already exist.</div>
+                </div>
+                <button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Upload and check</button>
+                <div class="form-text mt-2">Nothing is saved yet: you'll see every row and any problems first.</div>
+            </div>
+        </form>
+    </div>
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-info-circle"></i> How the sheet is read</div>
+            <div class="card-body small">
+                <ul class="mb-3">
+                    <li>The first row holds the headings; each row under it is one employee. Columns can be in any order and unknown columns are ignored, so your own sheet or an export from the old system can work as it is.</li>
+                    <li>Dates are read day first (05/07/1999, 05-Jul-1999) or as real Excel dates.</li>
+                    <li>Rows whose <strong>employee code is already in HRMS are skipped</strong>, so you can fix problems and upload the same file again.</li>
+                    <li>A blank employee code gets the next number automatically.</li>
+                    @if (canSeePay)
+                    {
+                        <li>The salary starts on the joining date, or the day after the last approved payroll month if that is later.</li>
+                    }
+                </ul>
+                <div class="table-responsive" style="max-height:420px">
+                    <table class="table table-sm mb-0">
+                        <thead class="sticky-top bg-body"><tr><th>Column</th><th>What to enter</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in columns)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@c.Header@if (c.Required) { <span class="text-danger"> *</span> }</td>
+                                    <td class="text-muted">@c.Help</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

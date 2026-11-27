@@ -1,0 +1,167 @@
+@model SalarySheet
+@{
+    var run = Model.Run;
+    var filter = string.Join(", ", new[] { Model.Branch, Model.Department }.Where(x => !string.IsNullOrEmpty(x)));
+    ViewData["Title"] = $"Salary sheet {Hrms.Web.Controllers.PayrollController.RunName(run)}" + (filter.Length > 0 ? $" · {filter}" : "");
+    var earnings = Model.Earnings.ToList();
+    var deductions = Model.Deductions.ToList();
+    var columns = earnings.Concat(deductions).ToList();
+    var span = 5 + columns.Count + (earnings.Count > 0 ? 1 : 0) + 1; // #, code, name, designation, days · columns · gross · net
+    var groups = Model.Groups().Select(b => (b.Branch, Departments: b.Departments.ToList())).ToList();
+    var serial = 0;
+    var approved = run.Status is PayrollRunStatus.Approved or PayrollRunStatus.Paid;
+}
+@section Head {
+    <style>
+        .sheet { font-size: 12px; }
+        .sheet table { border-collapse: collapse; width: 100%; }
+        .sheet th, .sheet td { border: 1px solid #cbd5e1; padding: 3px 5px; vertical-align: top; }
+        .sheet thead th { background: #f1f5f9; font-weight: 600; text-align: center; vertical-align: bottom; }
+        .sheet td.n, .sheet th.n { text-align: right; white-space: nowrap; }
+        .sheet .grp-branch td { background: #e0e7ff; font-weight: 700; font-size: 13px; }
+        .sheet .grp-dept td { background: #f8fafc; font-weight: 600; }
+        .sheet .sub td { background: #f8fafc; font-weight: 600; }
+        .sheet .sub-branch td { background: #eef2ff; font-weight: 700; }
+        .sheet .grand td { background: #e2e8f0; font-weight: 700; }
+        .sheet .held td { color: #94a3b8; }
+        .sheet-scroll { overflow-x: auto; }
+        /* The company and title centred on the page; the status and print time at the right. */
+        .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin-bottom: 12px; }
+        .sheet-centre { text-align: center; }
+        .sheet-status { text-align: right; }
+        .sheet-company { display: flex; justify-content: center; align-items: center; gap: 14px; }
+        .sheet-company img { max-height: 56px; }
+        .sheet-company-name { font-size: 20px; font-weight: 700; }
+        .sheet-title { font-size: 16px; font-weight: 700; margin-top: 4px; }
+        .signoff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: 48px; }
+        .signoff div { border-top: 1px solid #334155; padding-top: 4px; text-align: center; }
+        @@media print {
+            @@page { size: A4 landscape; margin: 8mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .sheet { font-size: 9px; }
+            .sheet thead { display: table-header-group; }
+            .sheet-scroll { overflow: visible; }
+            .sheet tr { break-inside: avoid; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+}
+<div class="no-print">
+    <a class="back-link" asp-action="Run" asp-route-id="@run.Id"><i class="bi bi-arrow-left"></i> @Hrms.Web.Controllers.PayrollController.RunName(run)</a>
+    <div class="page-head">
+        <div><h1>Salary sheet</h1><p>Every payslip with each earning and deduction, by branch and department, with subtotals. Print it in landscape or save it as PDF.</p></div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a class="btn btn-light border" asp-action="PrintPayslips" asp-route-id="@run.Id" asp-route-branch="@Model.Branch" asp-route-department="@Model.Department"><i class="bi bi-receipt me-1"></i>Print payslips</a>
+            <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+        </div>
+    </div>
+    <form method="get" class="card mb-3">
+        <div class="card-body row g-2 align-items-end">
+            <div class="col-md-4"><label class="form-label" for="branch">Branch</label>
+                <select id="branch" name="branch" class="form-select" onchange="this.form.department.value = ''; this.form.submit()">
+                    <option value="">All branches</option>
+                    @foreach (var b in Model.Branches) { <option value="@b" selected="@(b == Model.Branch)">@b</option> }
+                </select></div>
+            <div class="col-md-4"><label class="form-label" for="department">Department</label>
+                <select id="department" name="department" class="form-select" onchange="this.form.submit()">
+                    <option value="">All departments</option>
+                    @foreach (var d in Model.Departments) { <option value="@d" selected="@(d == Model.Department)">@d</option> }
+                </select></div>
+        </div>
+    </form>
+    @if (Model.Partial) { <div class="alert alert-light border small py-2"><i class="bi bi-funnel me-1"></i>This sheet covers only the employees you can see, not the whole payroll.</div> }
+</div>
+
+<div class="card"><div class="card-body sheet">
+    <div class="sheet-head">
+        <div></div>
+        <div class="sheet-centre">
+            <div class="sheet-company">
+                @if (Model.Company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = Model.Company.Id })" alt="" /> }
+                <div class="sheet-company-name">@(Model.Company.LegalName ?? Model.Company.Name)</div>
+            </div>
+            <div class="sheet-title">Salary Sheet : @run.PeriodStart.ToString("MMMM yyyy")</div>
+            @if (run.Branch is not null || run.EmploymentTypes is not null || filter.Length > 0)
+            {
+                <div class="fw-semibold">@string.Join(" · ", new[] { run.Branch?.Name, run.Types is { } ts ? Hrms.Web.Services.Payroll.PayrollService.Employees(ts) : null, filter.Length > 0 ? filter : null }.Where(x => x is not null))</div>
+            }
+        </div>
+        <div class="sheet-status small">
+            @if (!approved) { <div class="fw-bold text-danger">DRAFT · not approved</div> }
+            else { <div>@run.Status.Humanize()@(run.PaidOn is { } paid ? $" on {Ui.Date(paid)}" : "")@(run.ApprovedBy is { } by ? $" · approved by {by}" : "")</div> }
+            <div class="text-muted">Amounts in @Model.Company.CurrencyCode · printed @DateTime.Now.ToString("dd MMM yyyy h:mm tt")</div>
+        </div>
+    </div>
+
+    <div class="sheet-scroll"><table>
+        <thead>
+            <tr>
+                <th rowspan="2">#</th><th rowspan="2">Code</th><th rowspan="2">Name</th><th rowspan="2">Designation</th><th rowspan="2">Days</th>
+                @if (earnings.Count > 0) { <th colspan="@(earnings.Count + 1)">Earnings</th> }
+                @if (deductions.Count > 0) { <th colspan="@deductions.Count">Deductions</th> }
+                <th rowspan="2">Net pay</th>
+            </tr>
+            <tr>
+                @foreach (var c in earnings) { <th class="n">@c.Name</th> }
+                @if (earnings.Count > 0) { <th class="n">Gross pay</th> }
+                @foreach (var c in deductions) { <th class="n">@c.Name</th> }
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var (branch, departments) in groups)
+        {
+            <tr class="grp-branch"><td colspan="@span">@branch</td></tr>
+            foreach (var (department, slips) in departments)
+            {
+                <tr class="grp-dept"><td colspan="@span">@department</td></tr>
+                foreach (var p in slips)
+                {
+                    var held = p.Status == PayslipStatus.OnHold;
+                    <tr class="@(held ? "held" : "")">
+                        <td class="n">@(++serial)</td>
+                        <td>@p.EmployeeCode</td>
+                        <td>@p.EmployeeName@(held ? " (held)" : "")</td>
+                        <td>@p.Designation</td>
+                        <td class="n">@p.PayableDays.ToString("0.#")/@p.DaysInPeriod.ToString("0")</td>
+                        @foreach (var c in earnings) { var v = SalarySheet.Amount(p, c); <td class="n">@(v == 0 ? "" : Ui.Money(v))</td> }
+                        @if (earnings.Count > 0) { <td class="n fw-semibold">@Ui.Money(p.TotalEarnings)</td> }
+                        @foreach (var c in deductions) { var v = SalarySheet.Amount(p, c); <td class="n">@(v == 0 ? "" : Ui.Money(v))</td> }
+                        <td class="n fw-bold">@Ui.Money(p.NetPay)</td>
+                    </tr>
+                }
+                @TotalRow($"{department} total", SalarySheet.Sum(slips, columns), "sub")
+            }
+            if (groups.Count > 1 || departments.Count > 1)
+            {
+                @TotalRow($"{branch} total", SalarySheet.Sum(departments.SelectMany(d => d.Slips), columns), "sub-branch")
+            }
+        }
+        @TotalRow("Grand total", SalarySheet.Sum(Model.Payslips, columns), "grand")
+        </tbody>
+    </table></div>
+    @if (Model.Payslips.Count == 0) { <div class="empty"><i class="bi bi-table"></i>No payslips match.</div> }
+    @if (Model.Payslips.Any(p => p.Status == PayslipStatus.OnHold)) { <div class="small text-muted mt-1">Held payslips are listed in grey and left out of the totals.</div> }
+
+    <div class="signoff small">
+        <div>Prepared by</div><div>Checked by</div><div>Approved by</div>
+    </div>
+</div></div>
+
+@functions {
+    private Microsoft.AspNetCore.Html.IHtmlContent TotalRow(string label, SalarySheet.Totals t, string css)
+    {
+        var earningsCount = Model.Earnings.Count();
+        var deductionsCount = Model.Deductions.Count();
+        var html = new System.Text.StringBuilder();
+        html.Append($"<tr class=\"{css}\"><td colspan=\"5\">{System.Net.WebUtility.HtmlEncode(label)} · {t.People} staff</td>");
+        for (var i = 0; i < earningsCount; i++) html.Append($"<td class=\"n\">{Ui.Money(t.ByColumn[i])}</td>");
+        if (earningsCount > 0) html.Append($"<td class=\"n\">{Ui.Money(t.Earnings)}</td>");
+        for (var i = 0; i < deductionsCount; i++) html.Append($"<td class=\"n\">{Ui.Money(t.ByColumn[earningsCount + i])}</td>");
+        html.Append($"<td class=\"n\">{Ui.Money(t.Net)}</td></tr>");
+        return new Microsoft.AspNetCore.Html.HtmlString(html.ToString());
+    }
+}

@@ -1,0 +1,112 @@
+@model Hrms.Core.Contracts.MyProvidentFundDto
+@using Hrms.Core.Contracts
+@{
+    ViewData["Title"] = "My provident fund";
+    string M(decimal v) => $"{Model.Currency} {Ui.Money(v)}";
+    string Signed(decimal v) => v >= 0 ? $"+ {Ui.Money(v)}" : $"− {Ui.Money(-v)}";
+    var f = Model.Fund;
+    var t = Model.YearTotals;
+    var current = Model.Year == Model.CurrentYear;
+    bool Has(int y) => Model.Years.Contains(y);
+}
+@section Head {
+    <style>
+        @@media print { .sidebar, .topbar, .no-print, .alert { display: none !important; } .main, .content { padding: 0 !important; max-width: none !important; } body { background: #fff; } }
+        .pf-up { color: #059669; } .pf-down { color: #dc2626; }
+        .pf-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .pf-ends > div { background: #f8fafc; border-radius: 10px; padding: 10px 14px; }
+        .pf-ends b { display: block; font-size: 1.2rem; color: var(--ink); }
+    </style>
+}
+<div class="page-head">
+    <div><h1>My provident fund</h1><p>Your balance, and the statement one fiscal year at a time. The same ledger HR keeps.</p></div>
+    @if (Model.Member) { <div class="no-print"><button class="btn btn-light border" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button></div> }
+</div>
+
+@if (!Model.Member)
+{
+    <div class="card"><div class="empty"><i class="bi bi-safe2"></i>You're not in the provident fund. When HR makes you a member, your monthly contributions and the company's appear here.</div></div>
+    return;
+}
+
+<div class="row g-3">
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-safe2"></i> Provident fund</div>
+            <div class="card-body">
+                <div class="md-hero h-green mb-3"><div class="md-hero-amount">@M(f.Balance)</div><div>Total provident fund balance</div></div>
+                <dl class="md-rows">
+                    <dt>Your contributions</dt><dd>@M(f.Employee)</dd>
+                    <dt>Company contributions</dt><dd>@M(f.Employer)</dd>
+                    @if (f.Profit != 0) { <dt>Profit</dt><dd>@M(f.Profit)</dd> }
+                    @if (f.Withdrawal != 0) { <dt>Withdrawals</dt><dd>− @M(f.Withdrawal)</dd> }
+                    @if (f.Loan != 0) { <dt>Loans taken</dt><dd>− @M(f.Loan)</dd> }
+                    @if (f.LoanRepayment != 0) { <dt>Loan instalments repaid</dt><dd>@M(f.LoanRepayment)</dd> }
+                    @if (f.Markup != 0) { <dt>Loan markup</dt><dd>− @M(f.Markup)</dd> }
+                </dl>
+                <div class="small text-muted mt-3">Your PF loans are under <a asp-action="Loans">My loans</a>.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header justify-content-between flex-wrap gap-2">
+                <span><i class="bi bi-journal-text"></i> Statement · @Model.YearLabel @(current ? "(this fiscal year)" : "")</span>
+                <div class="btn-group btn-group-sm no-print">
+                    <a class="btn btn-light border @(Has(Model.Year - 1) ? "" : "disabled")" asp-action="ProvidentFund" asp-route-year="@(Model.Year - 1)" aria-label="Previous year"><i class="bi bi-chevron-left"></i></a>
+                    <select class="form-select form-select-sm rounded-0" style="width:auto" onchange="location.href='@Url.Action("ProvidentFund")?year='+this.value" aria-label="Fiscal year">
+                        @foreach (var y in Model.Years)
+                        {
+                            var from = new DateOnly(y, Model.From.Month, 1);
+                            <option value="@y" selected="@(y == Model.Year)">@(Model.From.Month == 1 ? y.ToString() : $"{from:MMM yyyy} – {from.AddYears(1).AddDays(-1):MMM yyyy}")</option>
+                        }
+                    </select>
+                    <a class="btn btn-light border @(Has(Model.Year + 1) ? "" : "disabled")" asp-action="ProvidentFund" asp-route-year="@(Model.Year + 1)" aria-label="Next year"><i class="bi bi-chevron-right"></i></a>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="pf-ends mb-3">
+                    <div><span class="small text-muted">Brought forward @Ui.Date(Model.From)</span><b>@M(Model.Opening)</b></div>
+                    <div><span class="small text-muted">@(current ? "Balance now" : $"Closing balance {Ui.Date(Model.To)}")</span><b>@M(Model.Closing)</b></div>
+                </div>
+                <dl class="md-rows mb-3">
+                    <dt>Contributions (you + company)</dt><dd>@M(t.Employee + t.Employer)</dd>
+                    @if (t.Profit != 0) { <dt>Profit</dt><dd>@M(t.Profit)</dd> }
+                    @if (t.Loan != 0) { <dt>Loans taken</dt><dd>− @M(t.Loan)</dd> }
+                    @if (t.LoanRepayment != 0) { <dt>Loan instalments repaid</dt><dd>@M(t.LoanRepayment)</dd> }
+                    @if (t.Markup != 0) { <dt>Loan markup</dt><dd>− @M(t.Markup)</dd> }
+                    @if (t.Withdrawal != 0) { <dt>Withdrawals</dt><dd>− @M(t.Withdrawal)</dd> }
+                </dl>
+            </div>
+            @if (Model.Lines.Count == 0)
+            {
+                <div class="empty"><i class="bi bi-journal"></i>Nothing went in or out of your fund in this year.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table md-table mb-0">
+                        <thead><tr><th>Date</th><th>Details</th><th class="text-end">You</th><th class="text-end">Company</th><th class="text-end">In / out</th><th class="text-end">Balance</th></tr></thead>
+                        <tbody>
+                            <tr class="fw-semibold"><td class="text-nowrap">@Ui.Date(Model.From)</td><td>Brought forward</td><td></td><td></td><td></td><td class="text-end">@Ui.Money(Model.Opening)</td></tr>
+                            @foreach (var l in Model.Lines)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@Ui.Date(l.Date)</td>
+                                    <td>@l.Title@if (l.Salary is { } pay) { <div class="small text-muted">Salary @Ui.Money(pay)</div> }@if (l.Note is not null) { <div class="small text-muted">@l.Note</div> }</td>
+                                    <td class="text-end">@(l.Employee != 0 ? Ui.Money(l.Employee) : "")</td>
+                                    <td class="text-end">@(l.Employer != 0 ? Ui.Money(l.Employer) : "")</td>
+                                    <td class="text-end fw-semibold @(l.Change >= 0 ? "pf-up" : "pf-down")">@Signed(l.Change)</td>
+                                    <td class="text-end">@Ui.Money(l.Balance)</td>
+                                </tr>
+                            }
+                            <tr class="fw-semibold"><td>@(current ? Ui.Date(DateTime.Today) : Ui.Date(Model.To))</td><td>@(current ? "Balance now" : "Closing balance")</td><td class="text-end">@Ui.Money(t.Employee)</td><td class="text-end">@Ui.Money(t.Employer)</td><td class="text-end">@Signed(t.Balance)</td><td class="text-end">@Ui.Money(Model.Closing)</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+        <div class="small text-muted mt-2">Contributions appear once a month's payroll is approved. Profit is added at the year end. Ask HR if something looks wrong.</div>
+    </div>
+</div>

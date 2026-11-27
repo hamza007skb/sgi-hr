@@ -1,0 +1,76 @@
+@model Payslip
+@* One payslip: shown on its own, and one to a page when a run's payslips are printed together. *@
+@{
+    var run = Model.PayrollRun!;
+    var company = (Company)ViewData["Company"]!;
+    var isHrView = ViewData["HrView"] is true;
+    var earnings = Model.Lines.Where(l => l.Kind == ComponentKind.Earning).OrderBy(l => l.DisplayOrder).ToList();
+    var deductions = Model.Lines.Where(l => l.Kind == ComponentKind.Deduction).OrderBy(l => l.DisplayOrder).ToList();
+    var employer = Model.Lines.Where(l => l.Kind == ComponentKind.EmployerContribution).OrderBy(l => l.DisplayOrder).ToList();
+    var unpaid = Model.DeductedDays;
+}
+<div class="card payslip">
+    <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+            <div class="d-flex gap-3 align-items-center">
+                @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" style="max-height:56px" /> }
+                <div><div class="h5 mb-0">@(company.LegalName ?? company.Name)</div><div class="small text-muted">@company.Address</div></div>
+            </div>
+            <div class="text-end"><div class="h4 mb-0">Payslip</div><div class="text-muted">@run.PeriodStart.ToString("MMMM yyyy")</div></div>
+        </div>
+
+        <div class="row g-3 mb-4 small">
+            <div class="col-md-6"><dl class="kv">
+                <dt>Employee</dt><dd><strong>@Model.EmployeeName</strong> (@Model.EmployeeCode)</dd>
+                <dt>Designation</dt><dd>@(Model.Designation ?? "—")</dd>
+                <dt>Department</dt><dd>@(Model.Department ?? "—")</dd>
+                <dt>Branch</dt><dd>@(Model.Branch ?? "—")</dd>
+            </dl></div>
+            <div class="col-md-6"><dl class="kv">
+                <dt>Monthly gross</dt><dd>@company.CurrencyCode @Ui.Money(Model.GrossSalary)</dd>
+                <dt>Payable days</dt><dd>@Model.PayableDays.ToString("0.#") of @Model.DaysInPeriod.ToString("0")@(unpaid > 0 ? $" ({unpaid:0.#} unpaid)" : "")</dd>
+                @if (Model.OvertimeHours > 0) { <dt>Overtime</dt><dd>@Model.OvertimeHours.ToString("0.#") h</dd> }
+                @{ var bank = string.Join(" ", new[] { Model.BankName, Model.Iban ?? Model.BankAccountNo }.Where(x => !string.IsNullOrWhiteSpace(x))); }
+                <dt>Payment</dt><dd>@Model.PaymentMode.Humanize()@(Model.PaymentMode == PaymentMode.BankTransfer && bank.Length > 0 ? $" · {bank}" : "")</dd>
+            </dl></div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Earnings</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead>
+                    <tbody>
+                    @foreach (var l in earnings)
+                    {
+                        <tr><td>@l.Name</td><td class="text-end text-muted">@(l.FullAmount != l.Amount ? Ui.Money(l.FullAmount) : "")</td><td class="text-end">@Ui.Money(l.Amount)</td></tr>
+                    }
+                    </tbody>
+                    <tfoot><tr class="fw-semibold"><td>Total earnings</td><td></td><td class="text-end">@Ui.Money(Model.TotalEarnings)</td></tr></tfoot>
+                </table>
+            </div>
+            <div class="col-md-6">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Deductions</th><th class="text-end">Amount</th></tr></thead>
+                    <tbody>
+                    @foreach (var l in deductions) { <tr><td>@l.Name</td><td class="text-end">@Ui.Money(l.Amount)</td></tr> }
+                    @if (deductions.Count == 0) { <tr><td colspan="2" class="text-muted">None</td></tr> }
+                    </tbody>
+                    <tfoot><tr class="fw-semibold"><td>Total deductions</td><td class="text-end">@Ui.Money(Model.TotalDeductions)</td></tr></tfoot>
+                </table>
+            </div>
+        </div>
+
+        <div class="net d-flex justify-content-between align-items-center p-3 mt-4">
+            <div><div class="small text-muted">Net pay</div><div class="h3 mb-0">@company.CurrencyCode @Ui.Money(Model.NetPay)</div></div>
+            @if (run.PaidOn is { } paid) { <div class="text-end small text-muted">Paid on<br /><strong>@Ui.Date(paid)</strong></div> }
+        </div>
+
+        @if (employer.Count > 0)
+        {
+            <div class="small text-muted mt-3"><strong>Paid by the employer on your behalf:</strong> @string.Join(" · ", employer.Select(l => $"{l.Name} {Ui.Money(l.Amount)}"))</div>
+        }
+        <div class="small text-muted mt-2">Taxable income this month: @Ui.Money(Model.TaxableIncome)@(Model.IncomeTax > 0 ? $" · income tax {Ui.Money(Model.IncomeTax)}" : "").
+            This is a computer-generated payslip and needs no signature.</div>
+        @if (isHrView && Model.Message is not null) { <div class="alert alert-warning small mt-3 mb-0 no-print">@Model.Message</div> }
+    </div>
+</div>

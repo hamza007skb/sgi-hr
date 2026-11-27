@@ -1,0 +1,456 @@
+@model Employee
+@{
+    ViewData["Title"] = Model.FullName;
+    var reports = (List<Employee>)ViewBag.DirectReports;
+    var login = ViewBag.Login as Hrms.Web.Data.ApplicationUser;
+    var balances = (List<Hrms.Core.Contracts.LeaveBalanceDto>)ViewBag.Balances;
+    var recentDays = (List<AttendanceDay>)ViewBag.RecentDays;
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    string Or(string? v) => string.IsNullOrWhiteSpace(v) ? "—" : v;
+    string Icon(EmployeeEventType t) => t switch
+    {
+        EmployeeEventType.Joined => "bi-door-open text-success",
+        EmployeeEventType.Transfer => "bi-arrow-left-right text-primary",
+        EmployeeEventType.Promotion => "bi-graph-up-arrow text-success",
+        EmployeeEventType.Demotion => "bi-graph-down-arrow text-danger",
+        EmployeeEventType.DesignationChange => "bi-person-badge text-primary",
+        EmployeeEventType.Decrement => "bi-cash text-danger",
+        EmployeeEventType.Confirmation => "bi-patch-check text-success",
+        EmployeeEventType.Increment => "bi-cash text-success",
+        EmployeeEventType.Separation => "bi-door-closed text-danger",
+        EmployeeEventType.Rejoined => "bi-arrow-counterclockwise text-primary",
+        _ => "bi-chat-left-text text-muted"
+    };
+}
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="profile-head">
+            <div class="position-relative">
+                @Html.Avatar(Model, "avatar-xl")
+                @if (Access.Can(Permissions.EmployeesManage)) { <button class="btn btn-sm btn-light border rounded-circle position-absolute bottom-0 end-0" data-bs-toggle="modal" data-bs-target="#photoModal" title="Change photo"><i class="bi bi-camera"></i></button> }
+            </div>
+            <div class="flex-grow-1">
+                <h1>@Model.FullName <span class="badge @Ui.StatusBadge(Model.Status) align-middle fs-6">@Model.Status.Humanize()</span></h1>
+                <div class="text-muted mb-2">@Or(Model.Designation?.Title) · @Or(Model.Department?.Name) · @Or(Model.Branch?.Name)</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="chip"><i class="bi bi-hash"></i>@Model.EmployeeCode</span>
+                    @if (Model.LegacyCode is not null) { <span class="chip" title="Code in the legacy system"><i class="bi bi-clock-history"></i>Legacy @Model.LegacyCode</span> }
+                    <span class="chip"><i class="bi bi-briefcase"></i>@Model.EmploymentType.Humanize()</span>
+                    <span class="chip"><i class="bi bi-calendar3"></i>@Ui.Tenure(Model.DateOfJoining, Model.DateOfLeaving)</span>
+                    @if (Model.WorkEmail is not null) { <span class="chip"><i class="bi bi-envelope"></i>@Model.WorkEmail</span> }
+                    @if (Model.Mobile is not null) { <span class="chip"><i class="bi bi-phone"></i>@Model.Mobile</span> }
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                @if (Access.Can(Permissions.EmployeesManage))
+                {
+                    <a class="btn btn-primary" asp-action="Edit" asp-route-id="@Model.Id"><i class="bi bi-pencil me-1"></i> Edit</a>
+                }
+                @if (Access.Can(Permissions.AuditView))
+                {
+                    <a class="btn btn-light border" asp-controller="Audit" asp-action="Index" asp-route-employeeId="@Model.Id" title="Every change to this employee's records"><i class="bi bi-journal-text me-1"></i> Audit trail</a>
+                }
+                @if (Access.Can(Permissions.EmployeesManage))
+                {
+                <div class="dropdown">
+                    <button class="btn btn-light border dropdown-toggle" data-bs-toggle="dropdown">Actions</button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                        @if (Model.IsCurrent)
+                        {
+                            foreach (var s in new[] { EmployeeStatus.Active, EmployeeStatus.OnNotice, EmployeeStatus.Suspended }.Where(s => s != Model.Status))
+                            {
+                                <li><form asp-action="SetStatus" asp-route-id="@Model.Id" method="post"><input type="hidden" name="status" value="@((int)s)" /><button class="dropdown-item">Mark as @s.Humanize().ToLowerInvariant()</button></form></li>
+                            }
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><a class="dropdown-item text-danger" asp-action="Separate" asp-route-id="@Model.Id"><i class="bi bi-door-closed me-2"></i>Separate employee…</a></li>
+                        }
+                        else
+                        {
+                            <li><form asp-action="Rejoin" asp-route-id="@Model.Id" method="post" data-confirm="Make @Model.FullName an active employee again?"><button class="dropdown-item"><i class="bi bi-arrow-counterclockwise me-2"></i>Rejoin today</button></form></li>
+                        }
+                    </ul>
+                </div>
+                }
+            </div>
+        </div>
+        @if (!Model.IsCurrent)
+        {
+            <div class="alert alert-danger mt-3 mb-0 py-2"><i class="bi bi-door-closed me-1"></i> Left on <strong>@Ui.Date(Model.DateOfLeaving)</strong> · @Model.SeparationType.Humanize() · @Model.SeparationReason
+                @if (Model.DateOfLeaving is not null && Access.Can(Permissions.PayrollView)) { <a class="ms-2" asp-controller="FinalSettlement" asp-action="Employee" asp-route-id="@Model.Id"><i class="bi bi-calculator me-1"></i>Final settlement</a> }</div>
+        }
+        else if (Model.EmploymentType == EmploymentType.Probation && Model.ProbationEndDate is { } pe && pe <= today.AddDays(30))
+        {
+            <div class="alert alert-warning mt-3 mb-0 py-2"><i class="bi bi-hourglass-split me-1"></i> Probation @(pe < today ? "ended" : "ends") on <strong>@Ui.Date(pe)</strong>. Set a confirmation date to confirm.</div>
+        }
+        @if (Model.IsCurrent && (Model.ResignationDate is not null || Model.DateOfLeaving is not null))
+        {
+            <div class="alert alert-warning mt-3 mb-0 py-2"><i class="bi bi-door-open me-1"></i>
+                @if (Model.ResignationDate is { } resigned) { <span>Resigned on <strong>@Ui.Date(resigned)</strong>@(Model.ResignationNoticeDays is { } notice ? $", {notice} days' notice" : "").</span> }
+                @if (Model.DateOfLeaving is { } lastDay) { <span>Last working day <strong>@Ui.Date(lastDay)</strong>@(lastDay < today ? ", now past: complete the separation from Edit → Resignation" : "").</span>
+                    @if (Access.Can(Permissions.PayrollView)) { <a class="ms-2" asp-controller="FinalSettlement" asp-action="Employee" asp-route-id="@Model.Id"><i class="bi bi-calculator me-1"></i>Final settlement</a> } }
+                @if (Model.ResignationRemarks is { } resignRemarks) { <div class="small mt-1">@resignRemarks</div> }
+            </div>
+        }
+        @if (Model.IsCurrent && Model.NationalIdExpiryDate is { } cnic && cnic <= today.AddDays(30))
+        {
+            <div class="alert alert-warning mt-3 mb-0 py-2"><i class="bi bi-person-vcard me-1"></i> CNIC @(cnic < today ? "expired" : "expires") on <strong>@Ui.Date(cnic)</strong>. Ask for the renewed card and update the dates.</div>
+        }
+    </div>
+</div>
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-overview" type="button">Overview</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-time" type="button">Attendance &amp; leave</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-pay" type="button">Pay &amp; bank</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-documents" type="button">Documents <span class="badge badge-soft">@Model.Documents.Count</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-history" type="button">Service history</button></li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="tab-overview">
+        <div class="row g-3">
+            <div class="col-lg-4">
+                <div class="card h-100"><div class="card-header"><i class="bi bi-person"></i> Personal</div><div class="card-body">
+                    <dl class="kv">
+                        <dt>Father / spouse</dt><dd>@Or(Model.FatherOrSpouseName)</dd>
+                        <dt>Gender</dt><dd>@Or(Model.Gender.Humanize())</dd>
+                        <dt>Date of birth</dt><dd>@Ui.Date(Model.DateOfBirth)@if (Model.DateOfBirth is { } dob) { <span class="text-muted"> (@(today.Year - dob.Year - (today.DayOfYear < dob.DayOfYear ? 1 : 0)))</span> }</dd>
+                        <dt>Marital status</dt><dd>@Or(Model.MaritalStatus.Humanize())</dd>
+                        <dt>CNIC</dt><dd>@Or(Model.NationalId)</dd>
+                        <dt>CNIC issued</dt><dd>@Ui.Date(Model.NationalIdIssueDate)</dd>
+                        <dt>CNIC expires</dt><dd>@Ui.Date(Model.NationalIdExpiryDate)@if (Model.NationalIdExpiryDate is { } cnicEnd && cnicEnd < today) { <span class="badge text-bg-danger ms-1">Expired</span> } else if (Model.NationalIdExpiryDate is { } soon && soon <= today.AddDays(30)) { <span class="badge text-bg-warning ms-1">Expires soon</span> }</dd>
+                        <dt>Nationality</dt><dd>@Or(Model.Nationality)</dd>
+                        <dt>Blood group</dt><dd>@Or(Model.BloodGroup)</dd>
+                        <dt>Religion</dt><dd>@Or(Model.Religion)</dd>
+                        <dt>Disability</dt><dd>@Or(Model.HasDisability switch { true => Model.DisabilityDetails is { } d ? $"Yes · {d}" : "Yes", false => "No", null => null })</dd>
+                    </dl>
+                </div></div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card h-100"><div class="card-header"><i class="bi bi-briefcase"></i> Job</div><div class="card-body">
+                    <dl class="kv">
+                        <dt>Grade</dt><dd>@Or(Model.Grade?.Name)</dd>
+                        <dt>Qualification</dt><dd>@Or(Model.Qualification)</dd>
+                        <dt>Reports to</dt><dd>@if (Model.ReportsTo is { } m) { <a asp-action="Details" asp-route-id="@m.Id">@m.FullName</a> } else { <text>—</text> }</dd>
+                        <dt>Joined</dt><dd>@Ui.Date(Model.DateOfJoining)</dd>
+                        <dt>Probation ends</dt><dd>@Ui.Date(Model.ProbationEndDate)</dd>
+                        <dt>Confirmed</dt><dd>@Ui.Date(Model.ConfirmationDate)</dd>
+                        <dt>Contract ends</dt><dd>@Ui.Date(Model.ContractEndDate)</dd>
+                        <dt>Biometric ID</dt><dd>@Or(Model.BiometricId)</dd>
+                        <dt>Mobile check-in</dt><dd>@(Model.AllowMobileAttendance ? (Model.AllowRemoteCheckIn ? "Allowed anywhere" : "Inside branch geofence") : "Not allowed")</dd>
+                    </dl>
+                </div></div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card mb-3"><div class="card-header"><i class="bi bi-telephone"></i> Contact</div><div class="card-body">
+                    <dl class="kv">
+                        <dt>Personal email</dt><dd>@Or(Model.PersonalEmail)</dd>
+                        <dt>Address</dt><dd>@Or(Model.CurrentAddress)</dd>
+                        <dt>Permanent address</dt><dd>@Or(Model.PermanentAddress)</dd>
+                        <dt>City</dt><dd>@Or(Model.City)</dd>
+                        <dt>Emergency</dt><dd>@Or(Model.EmergencyContactName)@if (Model.EmergencyContactRelation is not null) { <span class="text-muted"> (@Model.EmergencyContactRelation)</span> }<br />@Model.EmergencyContactPhone</dd>
+                    </dl>
+                </div></div>
+                <div class="card"><div class="card-header"><i class="bi bi-shield-lock"></i> Self-service login</div><div class="card-body">
+                    @if (login is not null)
+                    {
+                        <div class="d-flex align-items-center gap-2"><i class="bi bi-person-check fs-4 @(login.IsActive ? "text-success" : "text-muted")"></i><div><div class="fw-semibold">@login.Email</div><div class="small text-muted">@(login.IsActive ? $"Last sign-in {Ui.Date(login.LastLoginUtc)}" : "Disabled")</div></div></div>
+                    }
+                    else if (Model.IsCurrent && Access.Can(Permissions.EmployeesManage))
+                    {
+                        <p class="small text-muted">No login yet. One lets them use the mobile app for attendance, leave and payslips. Their sign-in details and the portal link are emailed to them, and they choose their own password at first sign-in.</p>
+                        <form asp-action="CreateLogin" asp-route-id="@Model.Id" method="post" class="row g-2">
+                            <div class="col-12"><input name="email" type="email" value="@Model.WorkEmail" class="form-control form-control-sm" placeholder="Email" required /></div>
+                            <div class="col-8"><input name="password" type="text" class="form-control form-control-sm" placeholder="Temporary password (optional)" minlength="8" autocomplete="off" /></div>
+                            <div class="col-4 d-grid"><button class="btn btn-sm btn-primary">Create</button></div>
+                        </form>
+                    }
+                    else { <span class="text-muted small">Not available for former employees.</span> }
+                </div></div>
+            </div>
+            @if (Model.Qualifications.Count > 0)
+            {
+                <div class="col-12">
+                    <div class="card"><div class="card-header"><i class="bi bi-mortarboard"></i> Qualifications</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead><tr><th>Qualification</th><th>Major</th><th>Institute</th><th>Year</th><th>Grade / CGPA</th></tr></thead>
+                                <tbody>
+                                    @foreach (var q in Model.Qualifications)
+                                    {
+                                        <tr>
+                                            <td class="fw-semibold">@q.Degree@if (q.IsHighest && Model.Qualifications.Count > 1) { <span class="badge text-bg-primary ms-1 fw-normal">Highest</span> }</td>
+                                            <td>@Or(q.Major)</td>
+                                            <td>@Or(q.Institute)</td>
+                                            <td>@(q.YearPassed?.ToString() ?? "—")</td>
+                                            <td>@Or(q.Result)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+            @if (reports.Count > 0)
+            {
+                <div class="col-12">
+                    <div class="card"><div class="card-header"><i class="bi bi-diagram-2"></i> Direct reports (@reports.Count)</div><div class="card-body d-flex flex-wrap gap-3">
+                        @foreach (var r in reports)
+                        {
+                            <a class="person text-decoration-none" style="width:230px" asp-action="Details" asp-route-id="@r.Id">@Html.Avatar(r, "avatar-sm")<span><span class="person-name d-block">@r.FullName</span><span class="person-sub">@r.Designation?.Title</span></span></a>
+                        }
+                    </div></div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="tab-time">
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="card h-100">
+                    <div class="card-header justify-content-between"><span><i class="bi bi-calendar2-check"></i> Leave balances @DateTime.Today.Year</span>
+                        <a class="btn btn-sm btn-light border" asp-controller="Leave" asp-action="Apply" asp-route-employeeId="@Model.Id">Record leave</a></div>
+                    <div class="card-body py-1">
+                        <ul class="list-plain">
+                            @foreach (var b in balances)
+                            {
+                                <li><span class="leave-chip" style="background:@b.Color"></span><span class="flex-grow-1">@b.LeaveType</span>
+                                    @if (b.Unlimited) { <span class="small text-muted">@b.Used.ToString("0.#") taken</span> }
+                                    else { <span><strong>@b.Available.ToString("0.#")</strong><span class="text-muted"> / @((b.Entitled + b.Adjustments).ToString("0.#"))</span>@(b.Pending > 0 ? $" · {b.Pending:0.#} pending" : "")</span> }</li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="card h-100">
+                    <div class="card-header justify-content-between"><span><i class="bi bi-fingerprint"></i> Last two weeks</span>
+                        <a class="btn btn-sm btn-light border" asp-controller="Attendance" asp-action="Employee" asp-route-id="@Model.Id">Full month</a></div>
+                    <div class="table-responsive">
+                        <table class="table mb-0">
+                            <tbody>
+                            @foreach (var d in recentDays)
+                            {
+                                var (code, css, label) = AttendanceUi.Badge(d);
+                                <tr><td class="text-nowrap">@d.Date.ToString("ddd dd MMM")</td><td><span class="att-label @css"><span class="att @css">@code</span>@label</span></td>
+                                    <td>@AttendanceUi.Time(d.FirstIn) – @AttendanceUi.Time(d.LastOut)</td><td>@AttendanceUi.Hours(d.WorkedMinutes)</td></tr>
+                            }
+                            </tbody>
+                        </table>
+                        @if (recentDays.Count == 0) { <div class="empty">No attendance yet.</div> }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="tab-pay">
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="card"><div class="card-header"><i class="bi bi-bank"></i> Bank &amp; statutory</div><div class="card-body">
+                    @{
+                        // Saved before accounts were a list (or seeded): show the single set of bank fields as the one account.
+                        var accounts = Model.BankAccounts.Count > 0 ? Model.BankAccounts
+                            : (Model.BankName ?? Model.BankAccountNo ?? Model.Iban) is null ? []
+                            : [new EmployeeBankAccount { BankName = Model.BankName ?? "", BankBranch = Model.BankBranch, AccountTitle = Model.BankAccountTitle, AccountNo = Model.BankAccountNo, Iban = Model.Iban, IsPrimary = true }];
+                    }
+                    <dl class="kv">
+                        <dt>Payment mode</dt><dd>@Model.PaymentMode.Humanize()</dd>
+                    </dl>
+                    <div class="small fw-semibold text-muted text-uppercase mt-3 mb-2" style="letter-spacing:.04em">Bank accounts</div>
+                    @foreach (var a in accounts)
+                    {
+                        <div class="border rounded-3 p-2 px-3 mb-2 @(a.IsPrimary ? "border-primary-subtle bg-primary-subtle bg-opacity-25" : "")">
+                            <div class="d-flex justify-content-between gap-2"><span class="fw-semibold">@a.BankName@if (a.BankBranch is not null) { <span class="text-muted fw-normal">, @a.BankBranch</span> }</span>
+                                @if (a.IsPrimary) { <span class="badge text-bg-primary align-self-start">Salary account</span> }</div>
+                            @if (a.AccountTitle is not null) { <div class="small">@a.AccountTitle</div> }
+                            <div class="small text-muted font-monospace">@a.AccountNo@if (a.AccountNo is not null && a.Iban is not null) { <span> · </span> }@a.Iban</div>
+                        </div>
+                    }
+                    @if (accounts.Count == 0) { <div class="small text-muted mb-2">No bank account on file.</div> }
+                    <dl class="kv mt-3">
+                        <dt>Tax no.</dt><dd>@Or(Model.TaxNo)</dd>
+                        <dt>Social security no.</dt><dd>@Or(Model.SocialSecurityNo)</dd>
+                        <dt>EOBI no.</dt><dd>@Or(Model.EobiNo)</dd>
+                        <dt>EOBI</dt><dd>@(Model.AllowEobi ? "Yes" : "No")</dd>
+                        <dt>Provident fund</dt><dd>@(Model.AllowProvidentFund ? "Yes" : "No")</dd>
+                    </dl>
+                </div></div>
+            </div>
+            <div class="col-lg-6">
+                @if (Access.Can(Permissions.SalariesView))
+                {
+                    var salary = ViewBag.Salary as EmployeeSalary;
+                    var upcoming = ViewBag.UpcomingSalary as EmployeeSalary;
+                    var salaryPreview = ViewBag.SalaryPreview as Hrms.Core.Payroll.PayResult;
+                    var scale = Hrms.Core.Payroll.PayScale.Of(salary?.Grade);
+                    <div class="card h-100">
+                        <div class="card-header justify-content-between"><span><i class="bi bi-wallet2"></i> Salary</span>
+                            <a class="btn btn-sm btn-light border" asp-controller="Salaries" asp-action="Edit" asp-route-id="@Model.Id">@(salary is null ? "Set salary" : "Revise")</a></div>
+                        <div class="card-body">
+                            @if (Model.StopSalary)
+                            {
+                                <div class="alert alert-danger small py-2"><i class="bi bi-pause-circle me-1"></i><strong>Salary stopped.</strong> Payroll works out @(Model.FirstName)'s pay but holds it until Stop Salary is unticked on the Salary tab.</div>
+                            }
+                            @if (salary is null)
+                            {
+                                <div class="empty">No salary is set@(upcoming is not null ? $"; one starts on {Ui.Date(upcoming.EffectiveFrom)}" : "").</div>
+                            }
+                            else
+                            {
+                                <dl class="kv">
+                                    @if (salary.Basis == SalarySystem.PayScale)
+                                    {
+                                        <dt>Paid on</dt><dd>Pay scale of @salary.Grade?.Name</dd>
+                                        <dt>Scale</dt><dd>@(scale?.ToString() ?? "—")</dd>
+                                        <dt>Stage</dt><dd>@salary.Stage@if (scale is { } s) { <span class="text-muted"> of @s.Stages@(salary.Stage >= s.Stages ? ", at the maximum" : "")</span> }</dd>
+                                        <dt>Basic pay</dt><dd class="fw-semibold">@Ui.Money(scale?.BasicAt(salary.Stage ?? 0) ?? salary.GrossSalary)</dd>
+                                    }
+                                    else
+                                    {
+                                        <dt>Monthly gross</dt><dd class="fw-semibold">@Ui.Money(salary.GrossSalary)</dd>
+                                    }
+                                    <dt>Since</dt><dd>@Ui.Date(salary.EffectiveFrom)@if (salary.Notes is not null) { <span class="text-muted"> · @salary.Notes</span> }</dd>
+                                    @if (upcoming is not null) { <dt>Next change</dt><dd>@Hrms.Web.Services.Payroll.SalaryService.Describe(upcoming) from @Ui.Date(upcoming.EffectiveFrom)</dd> }
+                                </dl>
+                                @if (ViewBag.SalaryPreviewError is string previewError) { <div class="alert alert-warning small mb-0 mt-3">@previewError</div> }
+                                else if (salaryPreview is not null)
+                                {
+                                    <div class="small fw-semibold mt-3 mb-1">A full month</div>
+                                    <partial name="~/Views/Salaries/_Preview.cshtml" model="salaryPreview" />
+                                    <div class="small text-muted mt-2">Taxable salary @Ui.Money(salaryPreview.TaxableIncome) a month · tax liability @Ui.Money(salaryPreview.AnnualTax) a year</div>
+                                }
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="card h-100"><div class="card-body empty d-flex flex-column justify-content-center">
+                        <i class="bi bi-wallet2"></i><span>Salary details are visible to payroll staff only.</span>
+                    </div></div>
+                }
+            </div>
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header"><i class="bi bi-gift"></i> Benefits</div>
+                    <div class="card-body">
+                        @if (ViewBag.ExpenseUsage is List<Hrms.Web.Services.Expenses.HeadUsage> usage && usage.Any(u => u.Limit is not null))
+                        {
+                            <div class="small fw-semibold mb-1">Expense limits <span class="fw-normal text-muted">· used so far</span>
+                                @if (Access.Can(Permissions.ExpensesView)) { <a class="ms-1 fw-normal" asp-controller="Expenses" asp-action="Employee" asp-route-id="@Model.Id">Expenses</a> }</div>
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                @foreach (var u in usage.Where(u => u.Limit is not null))
+                                {
+                                    <span class="badge text-bg-light border fw-normal @(u.Over ? "border-danger text-danger" : "")" title="@u.Period">@u.Head.Name: <strong>@u.Format(u.Used) / @u.Format(u.Limit)</strong> <span class="text-muted">@(u.Yearly ? "this year" : "this month")</span></span>
+                                }
+                            </div>
+                        }
+                        <div class="small fw-semibold mb-1">Company assets</div>
+                        @if (Model.Assets.Count == 0)
+                        {
+                            <div class="small text-muted">No company assets recorded.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle mb-0">
+                                    <thead><tr><th>Asset</th><th>Name</th><th>Purchase</th><th>Due</th><th>Asset code</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var a in Model.Assets)
+                                        {
+                                            <tr>
+                                                <td>@a.Category</td>
+                                                <td class="fw-semibold">@a.Name</td>
+                                                <td>@Ui.Date(a.PurchaseDate)</td>
+                                                <td>@Ui.Date(a.DueDate)@if (a.DueDate is { } due && due <= today) { <span class="badge text-bg-warning ms-1">Due for replacement</span> }</td>
+                                                <td class="font-monospace small">@Or(a.AssetCode)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="tab-documents">
+        <div class="card">
+            <div class="card-header justify-content-between"><span><i class="bi bi-folder2-open"></i> Documents</span>
+                @if (Access.Can(Permissions.EmployeesManage)) { <button class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#uploadDoc"><i class="bi bi-upload me-1"></i> Upload</button> }</div>
+            <div class="collapse border-bottom" id="uploadDoc">
+                <form asp-action="UploadDocument" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data" class="card-body row g-2 align-items-end">
+                    <div class="col-md-3"><label class="form-label req">Title</label><input name="title" class="form-control" required placeholder="e.g. CNIC copy" /></div>
+                    <div class="col-md-2"><label class="form-label">Type</label><select name="documentType" class="form-select"><option>Identity</option><option>Education</option><option>Experience</option><option>Contract</option><option>Medical</option><option>Other</option></select></div>
+                    <div class="col-md-2"><label class="form-label">Expires</label><input name="expiryDate" type="date" class="form-control" /></div>
+                    <div class="col-md-3"><label class="form-label req">File</label><input name="file" type="file" class="form-control" required /></div>
+                    <div class="col-md-2 d-grid"><button class="btn btn-primary">Upload</button></div>
+                    <div class="col-12 form-text">PDF, Word, Excel or image, up to 10 MB.</div>
+                </form>
+            </div>
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Document</th><th>Type</th><th>Expires</th><th>Uploaded</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var d in Model.Documents)
+                    {
+                        var expired = d.ExpiryDate is { } x && x < today;
+                        <tr>
+                            <td><a asp-action="Document" asp-route-id="@d.Id"><i class="bi bi-file-earmark me-1"></i>@d.Title</a><div class="person-sub">@d.FileName · @(d.SizeBytes / 1024) KB</div></td>
+                            <td>@(d.DocumentType ?? "—")</td>
+                            <td>@if (d.ExpiryDate is not null) { <span class="@(expired ? "text-danger fw-semibold" : "")">@Ui.Date(d.ExpiryDate)</span> } else { <text>—</text> }</td>
+                            <td>@Ui.Date(d.CreatedAtUtc)<div class="person-sub">@d.UploadedBy</div></td>
+                            <td class="text-end">@if (Access.Can(Permissions.EmployeesManage)) {<form asp-action="DeleteDocument" asp-route-id="@d.Id" method="post" data-confirm="Delete '@d.Title'?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form>}</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Documents.Count == 0) { <div class="empty"><i class="bi bi-folder2"></i>No documents uploaded.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="tab-history">
+        <div class="row g-3">
+            <div class="col-lg-8">
+                <div class="card"><div class="card-body">
+                    <ul class="timeline">
+                        @foreach (var ev in Model.Events)
+                        {
+                            <li>
+                                <span class="dot"><i class="bi @Icon(ev.Type)"></i></span>
+                                <div class="fw-semibold text-dark">@ev.Summary</div>
+                                @if (ev.Details is not null) { <div class="small">@ev.Details</div> }
+                                <div class="small text-muted">@Ui.Date(ev.EffectiveDate) · @ev.Type.Humanize()@(ev.RecordedBy is null ? "" : $" · by {ev.RecordedBy}")</div>
+                            </li>
+                        }
+                    </ul>
+                    @if (Model.Events.Count == 0) { <div class="empty">No history yet.</div> }
+                </div></div>
+            </div>
+            @if (Access.Can(Permissions.EmployeesManage))
+            {
+            <div class="col-lg-4">
+                <div class="card"><div class="card-header"><i class="bi bi-chat-left-text"></i> Add a note</div>
+                    <form asp-action="AddNote" asp-route-id="@Model.Id" method="post" class="card-body">
+                        <input name="summary" class="form-control mb-2" placeholder="Summary" required maxlength="300" />
+                        <textarea name="details" class="form-control mb-2" rows="3" placeholder="Details (optional)"></textarea>
+                        <button class="btn btn-primary btn-sm">Add note</button>
+                    </form>
+                </div>
+            </div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (Access.Can(Permissions.EmployeesManage))
+{
+    var photoForm = new PhotoModalModel(Url.Action("UploadPhoto", new { id = Model.Id })!, Model.PhotoPath is not null);
+    <partial name="_PhotoModal" model="photoForm" />
+}

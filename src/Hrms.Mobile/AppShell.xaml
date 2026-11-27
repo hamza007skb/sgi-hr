@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell
+    x:Class="Hrms.Mobile.AppShell"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+    Shell.FlyoutBehavior="Disabled"
+    Shell.TabBarBackgroundColor="White"
+    Shell.TabBarForegroundColor="{StaticResource Primary}"
+    Shell.TabBarTitleColor="{StaticResource Primary}"
+    Shell.TabBarUnselectedColor="#94A3B8"
+    Shell.BackgroundColor="{StaticResource Primary}"
+    Shell.ForegroundColor="White"
+    Shell.TitleColor="White"
+    Title="SGI HRMS">
+
+    <!-- First item, so the app opens here; LoginPage moves on to //main/home when a session exists. -->
+    <ShellContent Route="login" ContentTemplate="{DataTemplate pages:LoginPage}" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False" />
+
+    <TabBar Route="main">
+        <ShellContent Route="home" Title="Home" Icon="tab_home.png" ContentTemplate="{DataTemplate pages:HomePage}" />
+        <ShellContent Route="today" Title="Today" Icon="tab_today.png" ContentTemplate="{DataTemplate pages:TodayPage}" />
+        <ShellContent Route="attendance" Title="Attendance" Icon="tab_attendance.png" ContentTemplate="{DataTemplate pages:AttendancePage}" />
+        <ShellContent Route="leave" Title="Leave" Icon="tab_leave.png" ContentTemplate="{DataTemplate pages:LeavePage}" />
+        <ShellContent Route="more" Title="More" Icon="tab_more.png" ContentTemplate="{DataTemplate pages:MorePage}" />
+    </TabBar>
+</Shell>

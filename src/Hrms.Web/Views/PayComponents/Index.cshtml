@@ -1,0 +1,91 @@
+@model List<PayComponent>
+@{
+    ViewData["Title"] = "Pay components";
+    var errors = (IReadOnlyList<string>)ViewBag.PlanErrors;
+    var company = (Company)ViewBag.Company;
+    string Rule(PayComponent c) => c.Calculation switch
+    {
+        ComponentCalculation.Fixed => $"Fixed, default {Ui.Money(c.DefaultAmount)}",
+        ComponentCalculation.PercentOf => $"{c.Percentage:0.###}% of {c.BaseCode}",
+        ComponentCalculation.Formula => c.FormulaText ?? "",
+        ComponentCalculation.IncomeTax => "From the tax table",
+        _ => ""
+    };
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Pay components</h1><p>Every line that can appear on a payslip, and how it's worked out.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add component</a>
+</div>
+@if (errors.Count > 0)
+{
+    <div class="alert alert-danger"><strong>Payroll can't be calculated until these are fixed:</strong><ul class="mb-0">@foreach (var e in errors) { <li>@e</li> }</ul></div>
+}
+<div class="row g-3">
+    <div class="col-xl-8">
+        @foreach (var group in Model.GroupBy(c => c.Kind))
+        {
+            <div class="card mb-3">
+                <div class="card-header">@(group.Key switch { ComponentKind.Earning => "Earnings", ComponentKind.Deduction => "Deductions", _ => "Employer contributions" })</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Component</th><th>Code</th><th>Calculation</th><th>Flags</th><th></th></tr></thead>
+                        <tbody>
+                        @foreach (var c in group)
+                        {
+                            <tr class="row-link @(c.IsActive ? "" : "text-muted")" data-href="@Url.Action("Edit", new { id = c.Id })">
+                                <td class="person-name">@c.Name @if (!c.IsActive) { <span class="badge text-bg-secondary ms-1">Inactive</span> }</td>
+                                <td><code>@c.Code</code></td>
+                                <td class="small"><code class="text-body">@Rule(c)</code></td>
+                                <td class="small">@if (c.Kind == ComponentKind.Earning && c.IsTaxable) { <span class="chip">Taxable</span> } @if (c.ProrateByAttendance) { <span class="chip">Prorated</span> } @if (c.AppliesTo == ComponentAppliesTo.EobiMembers) { <span class="chip">EOBI members</span> } @if (c.AppliesTo == ComponentAppliesTo.ProvidentFundMembers) { <span class="chip">PF members</span> }</td>
+                                <td class="text-end"><form asp-action="Delete" asp-route-id="@c.Id" method="post" data-confirm="Delete @c.Name?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+    <div class="col-xl-4">
+        <form asp-action="Policy" method="post" class="card mb-3">
+            <div class="card-header"><i class="bi bi-gear"></i> Payroll policy</div>
+            <div class="card-body">
+                <div class="mb-3"><label class="form-label" for="salarySystem">Salary system</label>
+                    <select id="salarySystem" name="salarySystem" class="form-select">
+                        <option value="1" selected="@(company.SalarySystem == SalarySystem.Individual)">Individual salaries (private sector)</option>
+                        <option value="2" selected="@(company.SalarySystem == SalarySystem.PayScale)">Pay scales by grade (government, BPS)</option>
+                    </select>
+                    <div class="form-text">@(company.SalarySystem == SalarySystem.PayScale
+                        ? "Basic pay comes from each grade's scale and the employee's stage; it's GROSS in formulas. Contract staff can still be on a lump sum."
+                        : "Each employee has their own agreed gross salary.")</div></div>
+                <div class="mb-3"><label class="form-label" for="payrollDaysBasis">A day's pay is</label>
+                    <select id="payrollDaysBasis" name="payrollDaysBasis" class="form-select">
+                        <option value="1" selected="@(company.PayrollDaysBasis == PayrollDaysBasis.CalendarDays)">Monthly salary ÷ days in that month</option>
+                        <option value="2" selected="@(company.PayrollDaysBasis == PayrollDaysBasis.Fixed30)">Monthly salary ÷ 30, every month</option>
+                    </select></div>
+                <div class="mb-3"><label class="form-label" for="latesPerDayDeducted">Deduct one day for every … late arrivals</label>
+                    <input id="latesPerDayDeducted" name="latesPerDayDeducted" type="number" min="0" max="31" value="@company.LatesPerDayDeducted" class="form-control" /><div class="form-text">0 turns the rule off.</div></div>
+                <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="missingPunchIsUnpaid" name="missingPunchIsUnpaid" value="true" checked="@company.MissingPunchIsUnpaid" />
+                    <label class="form-check-label" for="missingPunchIsUnpaid">A day with a missing punch is unpaid until corrected</label></div>
+                <div class="mb-3"><label class="form-label" for="payrollDecimals">Amounts</label>
+                    <select id="payrollDecimals" name="payrollDecimals" class="form-select">
+                        <option value="0" selected="@(company.PayrollDecimals == 0)">Whole units (e.g. 12,345)</option>
+                        <option value="2" selected="@(company.PayrollDecimals == 2)">Two decimals (e.g. 12,345.67)</option>
+                    </select></div>
+                <button class="btn btn-primary">Save policy</button>
+            </div>
+        </form>
+        <div class="card">
+            <div class="card-header"><i class="bi bi-braces"></i> Writing formulas</div>
+            <div class="card-body small">
+                <p>Use component codes and these names. <code>BASIC</code> is the full monthly figure; <code>BASIC_EARNED</code> is after unpaid days.</p>
+                <dl class="kv mb-2" style="grid-template-columns:auto 1fr">
+                    @foreach (var (name, text) in Hrms.Core.Payroll.PayrollEngine.SystemVariables) { <dt><code>@name</code></dt><dd class="text-muted">@text</dd> }
+                </dl>
+                <p class="mb-1">Functions: <code>MIN</code> <code>MAX</code> <code>ROUND(x, digits)</code> <code>FLOOR</code> <code>CEILING</code> <code>ABS</code> <code>IF(test, then, else)</code>; operators <code>+ - * / = &lt;&gt; &lt; &lt;= &gt; &gt;= AND OR NOT</code>.</p>
+                <p class="mb-0">Example: <code>IF(GRADE_LEVEL &lt;= 3, ROUND(OT_HOURS * GROSS / 240 * 1.5), 0)</code></p>
+            </div>
+        </div>
+    </div>
+</div>

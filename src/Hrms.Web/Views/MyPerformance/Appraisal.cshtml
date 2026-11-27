@@ -1,0 +1,447 @@
+@using Hrms.Core.Performance
+@model Hrms.Web.Controllers.MyPerformanceController.AppraisalPage
+@{
+    var a = Model.Appraisal;
+    var role = Model.Role;
+    var e = a.Employee!;
+    var cycle = a.AppraisalCycle!;
+    var scale = Model.Scale;
+    ViewData["Title"] = $"{e.FullName} · {cycle.Name}";
+    var mode = role.IsSelf && a.Stage == AppraisalStage.SelfReview ? "self" : Model.WritesManager && a.Stage == AppraisalStage.ManagerReview ? "manager" : "view";
+    var editing = mode != "view";
+    var reviewerSide = role.IsReviewer || role.IsSecondReviewer || role.IsHr;
+    // Reviewers see the self-review once it's submitted; the employee sees the manager's part once it's released.
+    var showSelf = a.HasSelfReview && (role.IsSelf || a.SelfSubmittedAtUtc is not null);
+    var showManager = role.SeesManagerPart(a) && (a.ManagerSubmittedAtUtc is not null || mode == "manager" || (reviewerSide && a.Items.Any(i => i.ManagerRating is not null)));
+    var showFinal = a.FinalRating is not null && (a.Stage >= AppraisalStage.Released || (reviewerSide && a.Stage >= AppraisalStage.HrReview));
+    var stages = new List<AppraisalStage> { AppraisalStage.GoalSetting };
+    if (a.HasSelfReview) stages.Add(AppraisalStage.SelfReview);
+    stages.Add(AppraisalStage.ManagerReview);
+    if (a.HasSecondReview) stages.Add(AppraisalStage.SecondReview);
+    stages.AddRange([AppraisalStage.HrReview, AppraisalStage.Released, AppraisalStage.Acknowledged]);
+    var goalItems = a.Items.Where(i => !i.IsCompetency).ToList();
+    var compItems = a.Items.Where(i => i.IsCompetency).ToList();
+    var index = 0;
+    var canManageGoals = (role.IsReviewer || (role.IsHr && Access.Can(Permissions.PerformanceManage))) && !role.IsSelf;
+    string Stars(int? r) => r is { } v ? scale.FirstOrDefault(l => l.Value == v)?.Name ?? v.ToString() : "";
+}
+@section Head {
+<style>@@media print { .sidebar, .topbar, .no-print, .back-link { display: none !important; } .content { padding: 0 !important; } .card { break-inside: avoid; } }</style>
+}
+<a class="back-link" href="@(role.IsSelf ? Url.Action("Index") : role.IsHr && !role.IsReviewer ? Url.Action("Cycle", "Performance", new { id = cycle.Id }) : Url.Action("Team"))"><i class="bi bi-arrow-left"></i> Back</a>
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap gap-3 align-items-center">
+        @Html.Avatar(e, "avatar-lg")
+        <div class="flex-grow-1 min-w-0">
+            <div class="h5 mb-0">@e.FullName <span class="badge @PerfUi.StageBadge(a.Stage) align-middle">@PerfUi.StageLabel(a.Stage)</span></div>
+            <div class="text-muted small">@e.EmployeeCode · @(e.Designation?.Title ?? "—") · @(e.Department?.Name ?? "—")</div>
+            <div class="small mt-1"><strong>@cycle.Name</strong> · @Ui.Date(cycle.PeriodStart) – @Ui.Date(cycle.PeriodEnd) · @a.AppraisalTemplate?.Name form (@a.GoalsWeight% goals, @(100 - a.GoalsWeight)% competencies)</div>
+            <div class="small text-muted">Reviewer: @(a.Reviewer?.FullName ?? "HR")@(a.SecondReviewer is null ? "" : $" · then {a.SecondReviewer.FullName}")</div>
+        </div>
+        <div class="text-end no-print"><button class="btn btn-light border btn-sm" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button></div>
+    </div>
+    <div class="stepper">
+        @foreach (var s in stages)
+        {
+            <div class="step @(s < a.Stage ? "done" : s == a.Stage ? "current" : "")"><span class="step-dot"></span><span class="step-label">@PerfUi.StageLabel(s)</span></div>
+        }
+    </div>
+</div>
+
+@if (a.ReturnNote is not null && a.Stage < AppraisalStage.HrReview)
+{
+    <div class="alert alert-warning"><i class="bi bi-arrow-return-left me-1"></i>Sent back: @a.ReturnNote</div>
+}
+
+<div class="row g-3">
+<div class="col-xl-8">
+
+@* ---- goal setting ---- *@
+@if (a.Stage == AppraisalStage.GoalSetting)
+{
+    var total = Model.Goals.Where(g => g.Status != GoalStatus.Cancelled).Sum(g => g.Weight);
+    var proposed = Model.Goals.Count(g => g.Status == GoalStatus.Proposed);
+    <div class="card mb-3">
+        <div class="card-header justify-content-between"><span><i class="bi bi-bullseye"></i> Goals for this period</span>
+            <span class="small @(total == 100 ? "text-success" : "text-warning")">Weights: @total.ToString("0.##")% of 100%</span></div>
+        <div class="card-body">
+            <p class="small text-muted">@(role.IsSelf ? "Propose your goals for the period, with weights adding up to 100%. Your manager agrees them, then the review starts." : $"Agree {e.FirstName}'s goals (weights adding up to 100%), then start the review.")
+                @if (cycle.GoalSettingDue is not null) { <span>Due @Ui.Date(cycle.GoalSettingDue).</span> }</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Goal</th><th>Measure</th><th class="text-end">Weight</th><th>Status</th></tr></thead>
+                    <tbody>
+                    @foreach (var g in Model.Goals)
+                    {
+                        <tr><td>@g.Title@if (g.OrgGoal is not null) { <div class="small text-muted"><i class="bi bi-arrow-90deg-up"></i> @g.OrgGoal.Title</div> }</td>
+                            <td class="small">@(g.Measure == GoalMeasure.Target ? $"{PerfUi.Value(g.Target, g.Unit)} ({(g.Direction == KpiDirection.HigherIsBetter ? "higher" : "lower")} is better)" : "Milestones")</td>
+                            <td class="text-end">@g.Weight.ToString("0.##")%</td>
+                            <td><span class="badge @PerfUi.GoalStatusBadge(g.Status)">@g.Status.Humanize()</span></td></tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Goals.Count == 0) { <div class="empty py-2">No goals for this period yet.</div> }
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                @if (role.IsSelf)
+                {
+                    <a class="btn btn-sm btn-primary" asp-action="EditGoal" asp-route-cycleId="@cycle.Id"><i class="bi bi-plus-lg me-1"></i>Propose a goal</a>
+                    @if (proposed > 0) { <form asp-action="SubmitGoals" method="post"><button class="btn btn-sm btn-light border"><i class="bi bi-send me-1"></i>Send to my manager</button></form> }
+                    <a class="btn btn-sm btn-light border" asp-action="Index">Manage my goals</a>
+                }
+                @if (canManageGoals)
+                {
+                    <a class="btn btn-sm btn-light border" asp-action="EditGoal" asp-route-employeeId="@e.Id" asp-route-cycleId="@cycle.Id"><i class="bi bi-plus-lg me-1"></i>Add a goal</a>
+                    @if (proposed > 0) { <form asp-action="ApproveGoals" asp-route-employeeId="@e.Id" method="post"><button class="btn btn-sm btn-success"><i class="bi bi-check2-all me-1"></i>Agree @proposed proposed goal(s)</button></form> }
+                    <a class="btn btn-sm btn-light border" asp-action="Team" asp-route-employeeId="@e.Id">Edit goals</a>
+                    <form asp-action="StartReview" asp-route-id="@a.Id" method="post" data-confirm="Lock in these goals and open the @(a.HasSelfReview ? "self-review" : "review")?"><button class="btn btn-sm btn-primary"><i class="bi bi-play-circle me-1"></i>Start the review</button></form>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---- the rated lines ---- *@
+@if (a.Items.Count > 0)
+{
+    @if (editing)
+    {
+        @Html.Raw($"<form method=\"post\" action=\"{Url.Action(mode == "self" ? "SaveSelf" : "SaveManager", new { id = a.Id })}\" id=\"reviewForm\">")
+        @Html.AntiForgeryToken()
+    }
+    foreach (var (title, icon, list) in new[] { ("Goals and KPIs", "bi-bullseye", goalItems), ("Competencies", "bi-person-check", compItems) })
+    {
+        if (list.Count == 0) { continue; }
+        <div class="card mb-3">
+            <div class="card-header justify-content-between"><span><i class="bi @icon"></i> @title</span><span class="small text-muted">@(list == goalItems ? a.GoalsWeight : 100 - a.GoalsWeight)% of the overall score</span></div>
+            <div class="card-body p-0">
+            @foreach (var item in list)
+            {
+                var i = index++;
+                var achievement = item.Measure == GoalMeasure.Target ? AppraisalScoring.Achievement(item.Direction ?? KpiDirection.HigherIsBetter, item.Target, item.Actual) : null;
+                var suggested = AppraisalScoring.SuggestedRating(achievement, scale);
+                var editRating = mode == "self" ? item.SelfRating : item.ManagerRating;
+                var editComment = mode == "self" ? item.SelfComment : item.ManagerComment;
+                <div class="appr-item" data-weight="@item.Weight.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-kind="@(item.IsCompetency ? "c" : "g")" data-index="@i">
+                    <div class="d-flex justify-content-between gap-2">
+                        <div class="fw-semibold">@item.Title</div>
+                        <span class="chip text-nowrap">weight @item.Weight.ToString("0.##")@(item.IsCompetency ? "" : "%")</span>
+                    </div>
+                    @if (item.Description is not null)
+                    {
+                        if (item.IsCompetency) { <ul class="small text-muted mb-2 ps-3 mt-1">@foreach (var line in item.Description.Split('\n')) { <li>@line</li> }</ul> }
+                        else { <div class="small text-muted mt-1">@item.Description</div> }
+                    }
+                    @if (item.Measure == GoalMeasure.Target)
+                    {
+                        <div class="d-flex flex-wrap gap-3 align-items-center small my-2">
+                            <span>Target <strong>@PerfUi.Value(item.Target, item.Unit)</strong> <span class="text-muted">(@(item.Direction == KpiDirection.LowerIsBetter ? "lower" : "higher") is better)</span></span>
+                            @if (editing)
+                            {
+                                <span class="d-flex align-items-center gap-1">Actual <input name="items[@i].Actual" type="number" step="any" value="@item.Actual?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" class="form-control form-control-sm" style="width:120px" /></span>
+                            }
+                            else { <span>Actual <strong>@PerfUi.Value(item.Actual, item.Unit)</strong></span> }
+                            @if (achievement is { } ach) { <span class="chip">@ach.ToString("0.#")% achieved → suggests <strong class="ms-1">@suggested · @Stars(suggested)</strong></span> }
+                        </div>
+                    }
+                    <div class="row g-2 mt-1">
+                        @if (showSelf && !(mode == "self"))
+                        {
+                            <div class="col-md-6 small"><div class="text-muted">Self</div>@PerfUi.Rating(item.SelfRating, scale)@if (item.SelfComment is not null) { <div class="mt-1" style="white-space:pre-line">@item.SelfComment</div> }</div>
+                        }
+                        @if (showManager && mode != "manager")
+                        {
+                            <div class="col-md-6 small"><div class="text-muted">Manager</div>@PerfUi.Rating(item.ManagerRating, scale)@if (item.ManagerComment is not null) { <div class="mt-1" style="white-space:pre-line">@item.ManagerComment</div> }</div>
+                        }
+                        @if (editing)
+                        {
+                            <div class="col-12">
+                                <input type="hidden" name="items[@i].Id" value="@item.Id" />
+                                <div class="rating-choice">
+                                    @foreach (var l in scale.OrderBy(l => l.Value))
+                                    {
+                                        <input type="radio" class="btn-check rate" name="items[@i].Rating" id="r@(i)_@(l.Value)" value="@l.Value" @(editRating == l.Value ? "checked" : "") />
+                                        <label class="btn btn-outline-primary @(suggested == l.Value ? "suggested" : "")" for="r@(i)_@(l.Value)" title="@l.Name@(suggested == l.Value ? " (suggested by the KPI result)" : "")">@l.Value</label>
+                                    }
+                                    <span class="small text-muted ms-2 rate-name"></span>
+                                </div>
+                                <textarea name="items[@i].Comment" class="form-control form-control-sm mt-2" rows="1" maxlength="2000" placeholder="@(mode == "self" ? "Evidence: what you did and the result" : "Why this rating")">@editComment</textarea>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+            </div>
+        </div>
+    }
+
+    @* ---- self-review text ---- *@
+    @if (mode == "self")
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person"></i> Your review of the period</div>
+            <div class="card-body row g-3">
+                <div class="col-12"><label class="form-label req">Main achievements</label><textarea name="self.Achievements" class="form-control" rows="4" maxlength="4000">@a.Achievements</textarea></div>
+                <div class="col-md-6"><label class="form-label">Challenges you faced</label><textarea name="self.Challenges" class="form-control" rows="3" maxlength="4000">@a.Challenges</textarea></div>
+                <div class="col-md-6"><label class="form-label">Training or support you'd like</label><textarea name="self.TrainingNeeds" class="form-control" rows="3" maxlength="2000">@a.TrainingNeeds</textarea></div>
+            </div>
+        </div>
+    }
+    else if (showSelf && (a.Achievements ?? a.Challenges ?? a.TrainingNeeds) is not null)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person"></i> @(role.IsSelf ? "Your" : $"{e.FirstName}'s") self-review @if (a.SelfSubmittedAtUtc is not null) { <span class="small text-muted ms-2">submitted @Ui.Date(a.SelfSubmittedAtUtc)</span> }</div>
+            <div class="card-body small">
+                @if (a.Achievements is not null) { <div class="fw-semibold">Achievements</div><p style="white-space:pre-line">@a.Achievements</p> }
+                @if (a.Challenges is not null) { <div class="fw-semibold">Challenges</div><p style="white-space:pre-line">@a.Challenges</p> }
+                @if (a.TrainingNeeds is not null) { <div class="fw-semibold">Training wanted</div><p class="mb-0" style="white-space:pre-line">@a.TrainingNeeds</p> }
+            </div>
+        </div>
+    }
+
+    @* ---- manager's text and recommendations ---- *@
+    @if (mode == "manager")
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person-badge"></i> Your assessment</div>
+            <div class="card-body row g-3">
+                <div class="col-md-6"><label class="form-label">Strengths</label><textarea name="review.Strengths" class="form-control" rows="3" maxlength="4000">@a.Strengths</textarea></div>
+                <div class="col-md-6"><label class="form-label">Areas to improve</label><textarea name="review.Improvements" class="form-control" rows="3" maxlength="4000">@a.Improvements</textarea></div>
+                <div class="col-12"><label class="form-label">Development plan for next period</label><textarea name="review.DevelopmentPlan" class="form-control" rows="2" maxlength="4000" placeholder="Training, projects or coaching agreed">@a.DevelopmentPlan</textarea></div>
+                <div class="col-12"><label class="form-label req">Overall comment</label><textarea name="review.Comment" class="form-control" rows="3" maxlength="4000">@a.ManagerComment</textarea></div>
+                <div class="col-12"><div class="small fw-semibold text-muted">Seen only by reviewers and HR</div></div>
+                <div class="col-md-4"><label class="form-label req">Potential</label>
+                    <select name="review.Potential" class="form-select"><option value="">—</option>
+                        <option value="@((int)Potential.High)" selected="@(a.Potential == Potential.High)">High: ready for a bigger role</option>
+                        <option value="@((int)Potential.Medium)" selected="@(a.Potential == Potential.Medium)">Medium: can grow in the role</option>
+                        <option value="@((int)Potential.Low)" selected="@(a.Potential == Potential.Low)">Low: best in the current role</option>
+                    </select></div>
+                <div class="col-md-4"><label class="form-label">Recommended increment</label><div class="input-group"><input name="review.RecommendedIncrementPercent" type="number" step="0.01" min="0" max="100" value="@a.RecommendedIncrementPercent?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" class="form-control" placeholder="From the scale" /><span class="input-group-text">%</span></div></div>
+                @if (cycle.Type == CycleType.Probation)
+                {
+                    <div class="col-md-4"><label class="form-label req">Probation</label>
+                        <select name="review.ProbationOutcome" class="form-select"><option value="">—</option>
+                            @foreach (var o in Enum.GetValues<ProbationOutcome>()) { <option value="@((int)o)" selected="@(a.ProbationOutcome == o)">@o.Humanize()</option> }
+                        </select></div>
+                }
+                <div class="col-12 d-flex flex-wrap gap-4">
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="review.RecommendPromotion" value="true" id="promo" @(a.RecommendPromotion ? "checked" : "") /><label class="form-check-label" for="promo">Recommend for promotion</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="review.RecommendImprovementPlan" value="true" id="pip" @(a.RecommendImprovementPlan ? "checked" : "") /><label class="form-check-label" for="pip">Recommend an improvement plan</label></div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (showManager && a.ManagerSubmittedAtUtc is not null)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person-badge"></i> Manager's assessment <span class="small text-muted ms-2">@a.ManagerName · @Ui.Date(a.ManagerSubmittedAtUtc)</span></div>
+            <div class="card-body small">
+                @if (a.Strengths is not null) { <div class="fw-semibold">Strengths</div><p style="white-space:pre-line">@a.Strengths</p> }
+                @if (a.Improvements is not null) { <div class="fw-semibold">Areas to improve</div><p style="white-space:pre-line">@a.Improvements</p> }
+                @if (a.DevelopmentPlan is not null) { <div class="fw-semibold">Development plan</div><p style="white-space:pre-line">@a.DevelopmentPlan</p> }
+                @if (a.ManagerComment is not null) { <div class="fw-semibold">Overall</div><p style="white-space:pre-line">@a.ManagerComment</p> }
+                @if (reviewerSide)
+                {
+                    <div class="d-flex flex-wrap gap-2 border-top pt-2">
+                        <span class="chip">Potential: @(a.Potential?.ToString() ?? "—")</span>
+                        <span class="chip">Recommended increment: @(a.RecommendedIncrementPercent is { } r ? $"{r:0.##}%" : "from the scale")</span>
+                        @if (a.RecommendPromotion) { <span class="chip"><i class="bi bi-arrow-up-circle text-success"></i>Promotion</span> }
+                        @if (a.RecommendImprovementPlan) { <span class="chip"><i class="bi bi-life-preserver text-danger"></i>Improvement plan</span> }
+                        @if (a.ProbationOutcome is { } po) { <span class="chip">Probation: @po.Humanize()</span> }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    @if (a.SecondSubmittedAtUtc is not null && reviewerSide)
+    {
+        <div class="card mb-3"><div class="card-header"><i class="bi bi-diagram-2"></i> Second-level review <span class="small text-muted ms-2">@a.SecondReviewerName · @Ui.Date(a.SecondSubmittedAtUtc)</span></div>
+            <div class="card-body small" style="white-space:pre-line">@(a.SecondReviewerComment ?? "Agreed without comment.")</div></div>
+    }
+
+    @if (editing)
+    {
+        <div class="sticky-actions d-flex flex-wrap gap-2 align-items-center no-print">
+            <button class="btn btn-light border" name="submit" value="false"><i class="bi bi-save me-1"></i>Save draft</button>
+            <button class="btn btn-primary" name="submit" value="true" data-confirm="@(mode == "self" ? "Submit your self-review to your manager? You can't change it afterwards." : $"Submit your review of {e.FirstName}? It goes to {(a.HasSecondReview && a.SecondReviewerId is not null ? a.SecondReviewer?.FullName : "HR")}.")"><i class="bi bi-send-check me-1"></i>Submit</button>
+            <span class="ms-auto small" id="liveScore"></span>
+        </div>
+        @Html.Raw("</form>")
+    }
+}
+
+@* ---- second-level review ---- *@
+@if (role.IsSecondReviewer && a.Stage == AppraisalStage.SecondReview)
+{
+    <form asp-action="SecondReview" asp-route-id="@a.Id" method="post" class="card mb-3 border-warning no-print">
+        <div class="card-header"><i class="bi bi-diagram-2"></i> Your sign-off</div>
+        <div class="card-body">
+            <textarea name="comment" class="form-control mb-2" rows="3" maxlength="4000" placeholder="Your comments (needed if you send it back)"></textarea>
+            <div class="d-flex gap-2"><button class="btn btn-success" name="agree" value="true"><i class="bi bi-check2 me-1"></i>Agree, pass to HR</button>
+                <button class="btn btn-light border" name="agree" value="false" data-confirm="Send the review back to @(a.Reviewer?.FullName ?? "the manager")?"><i class="bi bi-arrow-return-left me-1"></i>Send back to the manager</button></div>
+        </div>
+    </form>
+}
+
+@* ---- sending back ---- *@
+@if ((mode == "manager" && a.HasSelfReview) || (role.CanApprove && a.Stage == AppraisalStage.HrReview))
+{
+    <details class="mb-3 no-print">
+        <summary class="small text-primary">@(mode == "manager" ? $"Send back to {e.FirstName} to redo the self-review" : "Send back to the manager")</summary>
+        <form asp-action="Return" asp-route-id="@a.Id" method="post" class="d-flex gap-2 mt-2">
+            <input name="note" class="form-control form-control-sm" maxlength="900" placeholder="What needs to change" required />
+            <button class="btn btn-sm btn-warning text-nowrap">Send back</button>
+        </form>
+    </details>
+}
+
+@* ---- acknowledgement ---- *@
+@if (role.IsSelf && a.Stage == AppraisalStage.Released)
+{
+    <form asp-action="Acknowledge" asp-route-id="@a.Id" method="post" class="card mb-3 border-primary no-print">
+        <div class="card-header"><i class="bi bi-pen"></i> Acknowledge your appraisal</div>
+        <div class="card-body">
+            <p class="small">Acknowledging confirms you've read your appraisal. If you disagree, say why: HR will follow it up.</p>
+            <textarea name="response" class="form-control mb-2" rows="3" maxlength="4000" placeholder="Your comments (needed if you disagree)"></textarea>
+            <div class="d-flex gap-2"><button class="btn btn-success" name="agrees" value="true"><i class="bi bi-hand-thumbs-up me-1"></i>I agree</button>
+                <button class="btn btn-light border" name="agrees" value="false"><i class="bi bi-hand-thumbs-down me-1"></i>I disagree</button></div>
+        </div>
+    </form>
+}
+@if (a.AcknowledgedAtUtc is not null)
+{
+    <div class="card mb-3 @(a.EmployeeAgrees == false ? "border-danger" : "")">
+        <div class="card-header"><i class="bi bi-pen"></i> @(role.IsSelf ? "Your" : $"{e.FirstName}'s") acknowledgement · @Ui.Date(a.AcknowledgedAtUtc)</div>
+        <div class="card-body small"><strong>@(a.EmployeeAgrees == true ? "Agrees" : "Disagrees")</strong>@if (a.EmployeeResponse is not null) { <div class="mt-1" style="white-space:pre-line">@a.EmployeeResponse</div> }</div>
+    </div>
+}
+</div>
+
+@* ---- side panel ---- *@
+<div class="col-xl-4">
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-calculator"></i> Scores</div>
+        <div class="card-body">
+            @if (showSelf && a.SelfScore is not null) { <div class="d-flex justify-content-between mb-2"><span>Self</span><strong>@PerfUi.Score(a.SelfScore) · @Stars(AppraisalScoring.RatingFor(a.SelfScore, scale))</strong></div> }
+            @if (showManager && a.ManagerScore is not null)
+            {
+                <div class="d-flex justify-content-between small text-muted"><span>Goals</span><span>@PerfUi.Score(a.GoalsScore)</span></div>
+                <div class="d-flex justify-content-between small text-muted"><span>Competencies</span><span>@PerfUi.Score(a.CompetenciesScore)</span></div>
+                <div class="d-flex justify-content-between mb-2"><span>Manager</span><strong>@PerfUi.Score(a.ManagerScore)</strong></div>
+                <div class="mb-2">@PerfUi.Rating(a.ManagerRating, scale)</div>
+            }
+            @if (showFinal)
+            {
+                <div class="border-top pt-2">
+                    <div class="small text-muted">Final rating</div>
+                    <div class="fs-5">@PerfUi.Rating(a.FinalRating, scale)</div>
+                    @if (reviewerSide && a.CalibrationReason is not null) { <div class="small text-muted mt-1">Calibrated by @a.CalibratedBy: @a.CalibrationReason</div> }
+                    @if (a.HrComment is not null) { <div class="small mt-1" style="white-space:pre-line">@a.HrComment</div> }
+                    @if (reviewerSide && a.IncrementPercent is { } inc) { <div class="small mt-1">Increment @inc.ToString("0.##")%@(a.IncrementAppliedAtUtc is not null ? " · applied to salary" : "")</div> }
+                </div>
+            }
+            @if (!showSelf && !showManager && !showFinal) { <div class="small text-muted">Scores appear as the review is completed.</div> }
+        </div>
+        @if (role.CanApprove && a.Stage == AppraisalStage.HrReview)
+        {
+            <div class="card-body border-top d-flex flex-wrap gap-2 no-print">
+                <a class="btn btn-sm btn-light border" asp-controller="Performance" asp-action="Calibration" asp-route-id="@cycle.Id"><i class="bi bi-sliders me-1"></i>Calibrate</a>
+                <form asp-action="Release" asp-route-id="@a.Id" method="post" data-confirm="Release the result to @e.FirstName?"><button class="btn btn-sm btn-success"><i class="bi bi-send-check me-1"></i>Release</button></form>
+            </div>
+        }
+        @if (reviewerSide && !role.IsSelf && (a.RecommendImprovementPlan || a.FinalRating <= 2) && a.Stage >= AppraisalStage.HrReview && (role.IsReviewer || Access.Can(Permissions.PerformanceManage)))
+        {
+            <div class="card-body border-top no-print"><a class="btn btn-sm btn-outline-danger" asp-action="EditPlan" asp-route-appraisalId="@a.Id"><i class="bi bi-life-preserver me-1"></i>Start an improvement plan</a></div>
+        }
+    </div>
+
+    @if (reviewerSide)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-people"></i> Peer feedback (360°)</div>
+            <ul class="list-group list-group-flush small">
+                @foreach (var r in a.PeerRequests)
+                {
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between"><strong>@r.Peer?.FullName</strong><span>@(r.SubmittedAtUtc is not null ? $"{r.Rating} / 5" : r.Declined ? "Declined" : "Waiting")</span></div>
+                        @if (r.Strengths is not null) { <div class="mt-1"><span class="text-muted">Does well:</span> @r.Strengths</div> }
+                        @if (r.Improvements is not null) { <div><span class="text-muted">Could improve:</span> @r.Improvements</div> }
+                    </li>
+                }
+                @if (a.PeerRequests.Count == 0) { <li class="list-group-item text-muted">None asked for.</li> }
+            </ul>
+            @if (a.Stage <= AppraisalStage.ManagerReview && (Model.WritesManager || role.IsHr) && ViewBag.Peers is SelectList peers)
+            {
+                <form asp-action="RequestPeer" asp-route-id="@a.Id" method="post" class="card-body border-top d-flex gap-2 no-print">
+                    <select name="peerId" asp-items="peers" class="form-select form-select-sm" required><option value="">Ask a colleague…</option></select>
+                    <button class="btn btn-sm btn-primary">Ask</button>
+                </form>
+            }
+        </div>
+    }
+
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-chat-heart"></i> Feedback during the period</div>
+        <ul class="list-group list-group-flush small">
+            @foreach (var f in Model.Feedback.Take(15))
+            {
+                <li class="list-group-item"><i class="bi @PerfUi.FeedbackIcon(f.Kind) me-1"></i><strong>@f.FromName</strong> <span class="text-muted">· @Ui.Date(f.CreatedAtUtc)@(f.Kind == FeedbackKind.PrivateNote ? " · private" : "")</span><div style="white-space:pre-line">@f.Text</div></li>
+            }
+            @if (Model.Feedback.Count == 0) { <li class="list-group-item text-muted">None recorded.</li> }
+        </ul>
+    </div>
+
+    @if (Model.CheckIns.Count > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-graph-up"></i> Goal updates during the period</div>
+            <ul class="list-group list-group-flush small">
+                @foreach (var c in Model.CheckIns.Take(15))
+                {
+                    var g = Model.Goals.FirstOrDefault(x => x.Id == c.EmployeeGoalId);
+                    <li class="list-group-item"><span class="text-muted">@Ui.Date(c.CreatedAtUtc)</span> · @g?.Title · @(c.Actual is not null ? PerfUi.Value(c.Actual, g?.Unit) : $"{c.Progress}%") <span class="badge @PerfUi.HealthBadge(c.Health)">@c.Health.Humanize()</span>@if (c.Comment is not null) { <div>@c.Comment</div> }</li>
+                }
+            </ul>
+        </div>
+    }
+    @foreach (var p in Model.Plans)
+    {
+        <a class="card mb-3 text-decoration-none" asp-action="Plan" asp-route-id="@p.Id"><div class="card-body small"><i class="bi bi-life-preserver me-1"></i>Improvement plan @Ui.Date(p.StartDate) – @Ui.Date(p.EndDate) <span class="badge @PerfUi.PlanBadge(p.Status) ms-1">@p.Status.Humanize()</span></div></a>
+    }
+</div>
+</div>
+
+@section Scripts {
+@if (editing)
+{
+    <script>
+    (() => {
+        const scale = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(scale.OrderByDescending(l => l.Value).Select(l => new { v = l.Value, n = l.Name, min = l.MinScore })));
+        const goalsWeight = @a.GoalsWeight;
+        const items = [...document.querySelectorAll(".appr-item")];
+        const name = v => (scale.find(l => l.v === v) || {}).n || "";
+        const avg = kind => {
+            let sum = 0, w = 0;
+            items.filter(i => i.dataset.kind === kind).forEach(i => {
+                const r = i.querySelector("input.rate:checked");
+                const weight = parseFloat(i.dataset.weight);
+                if (r && weight > 0) { sum += parseInt(r.value, 10) * weight; w += weight; }
+            });
+            return w ? sum / w : null;
+        };
+        const update = () => {
+            items.forEach(i => { const r = i.querySelector("input.rate:checked"); const span = i.querySelector(".rate-name"); if (span) span.textContent = r ? name(parseInt(r.value, 10)) : ""; });
+            const g = avg("g"), c = avg("c");
+            let overall = g === null ? c : c === null ? g : g * goalsWeight / 100 + c * (100 - goalsWeight) / 100;
+            const out = document.getElementById("liveScore");
+            if (overall === null) { out.textContent = ""; return; }
+            const level = scale.find(l => overall >= l.min) || scale[scale.length - 1];
+            out.innerHTML = `Score so far <strong>${overall.toFixed(2)}</strong> · ${level.n}`;
+        };
+        document.querySelectorAll("input.rate").forEach(r => r.addEventListener("change", update));
+        update();
+    })();
+    </script>
+}
+}

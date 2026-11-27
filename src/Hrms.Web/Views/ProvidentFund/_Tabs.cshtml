@@ -1,0 +1,15 @@
+@{
+    var a = ViewContext.RouteData.Values["action"]?.ToString();
+    string On(bool active) => active ? "active" : "";
+    var manage = Access.Can(Permissions.ProvidentFundManage);
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    <li class="nav-item"><a class="nav-link text-nowrap @On(a is "Index" or "Ledger")" asp-action="Index"><i class="bi bi-safe2 me-1"></i>Members</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(a == "Withdrawals")" asp-action="Withdrawals"><i class="bi bi-cash-coin me-1"></i>Withdrawals</a></li>
+    @if (manage)
+    {
+        <li class="nav-item"><a class="nav-link text-nowrap @On(a == "YearEnd")" asp-action="YearEnd"><i class="bi bi-graph-up-arrow me-1"></i>Year-end profit</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap @On(a == "Import")" asp-action="Import"><i class="bi bi-upload me-1"></i>Import history</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap @On(a == "Settings")" asp-action="Settings"><i class="bi bi-gear me-1"></i>Settings</a></li>
+    }
+</ul>

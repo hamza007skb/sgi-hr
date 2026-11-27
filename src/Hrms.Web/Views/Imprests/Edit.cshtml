@@ -1,0 +1,87 @@
+@model ImprestForm
+@{
+    var editing = Model.Id is not null;
+    ViewData["Title"] = editing ? "Edit imprest" : "Add imprest";
+    var people = (List<ImprestPerson>)ViewBag.People;
+    string currency = ViewBag.Currency;
+}
+<partial name="~/Views/Expenses/_Tabs.cshtml" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> Back</a>
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:820px" id="imprestForm">
+    <div class="card-header"><i class="bi bi-building-down"></i> @ViewData["Title"]</div>
+    <div class="card-body row g-3">
+        @if (ViewBag.FormError is string error)
+        {
+            <div class="col-12"><div class="alert alert-danger mb-0"><i class="bi bi-exclamation-triangle me-1"></i>@error</div></div>
+        }
+        <div class="col-md-8"><label class="form-label req" asp-for="BranchId">Branch</label>
+            <select asp-for="BranchId" class="form-select" asp-items="ViewBag.Branches" required data-searchable="Type a branch…"><option value="">— Select —</option></select>
+            <span asp-validation-for="BranchId" class="text-danger small"></span></div>
+        <div class="col-md-4"><label class="form-label req" asp-for="Date">Date</label>
+            <input asp-for="Date" type="date" class="form-control" required /></div>
+        <div class="col-12"><label class="form-label req" asp-for="EmployeeId">Employee</label>
+            <select asp-for="EmployeeId" class="form-select" required data-searchable="Type a name or code…"><option value="">— Select —</option></select>
+            <div class="form-text" id="employeeHint"></div>
+            <span asp-validation-for="EmployeeId" class="text-danger small"></span></div>
+
+        <div class="col-12">
+            <div class="border rounded p-3 bg-body-tertiary" id="details">
+                <div class="row g-2 small">
+                    <div class="col-sm-4"><div class="text-muted">Employee code</div><div class="fw-semibold" data-field="code">—</div></div>
+                    <div class="col-sm-8"><div class="text-muted">Name</div><div class="fw-semibold" data-field="name">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Father name</div><div class="fw-semibold" data-field="fatherName">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Department</div><div class="fw-semibold" data-field="department">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Designation</div><div class="fw-semibold" data-field="designation">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Date of joining</div><div class="fw-semibold" data-field="joined">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Shift</div><div class="fw-semibold" data-field="shift">—</div></div>
+                    <div class="col-sm-4"><div class="text-muted">Branch</div><div class="fw-semibold" data-field="branch">—</div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4"><label class="form-label req" asp-for="Amount">Amount (@currency)</label>
+            <input asp-for="Amount" type="number" min="0.01" step="0.01" inputmode="decimal" class="form-control" required />
+            <span asp-validation-for="Amount" class="text-danger small"></span></div>
+        <div class="col-12"><label class="form-label req" asp-for="Remarks">Remarks</label>
+            <textarea asp-for="Remarks" class="form-control" rows="2" maxlength="500" required placeholder="e.g. Imprest for December"></textarea>
+            <span asp-validation-for="Remarks" class="text-danger small"></span></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2 flex-wrap align-items-center">
+        <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save</button>
+        @if (!editing)
+        {
+            <button class="btn btn-light border" name="next" value="another">Save and add another</button>
+        }
+        <a class="btn btn-light ms-auto" asp-action="Index">Cancel</a>
+    </div>
+</form>
+@section Scripts {
+    <script>
+        (() => {
+            const form = document.getElementById("imprestForm");
+            const branch = form.BranchId, employee = form.EmployeeId, hint = document.getElementById("employeeHint");
+            const people = @Json.Serialize(people);
+            const show = (field, value) => form.querySelector(`[data-field="${field}"]`).textContent = value || "—";
+
+            function details() {
+                const p = people.find(x => x.id === +employee.value);
+                for (const f of ["code", "name", "fatherName", "department", "designation", "joined", "shift"]) show(f, p?.[f]);
+                show("branch", p && branch.value ? branch.selectedOptions[0].text : "");
+            }
+            // Only the chosen branch's people; the choice stays if they are there.
+            function fill(keep = employee.value) {
+                const mine = branch.value ? people.filter(p => p.branchId === +branch.value) : [];
+                employee.innerHTML = '<option value="">— Select —</option>';
+                for (const p of mine) employee.add(new Option(`${p.name} (${p.code})`, p.id));
+                employee.value = mine.some(p => p.id === +keep) ? keep : "";
+                employee.dispatchEvent(new Event("searchable:refresh"));
+                hint.textContent = !branch.value ? "Choose the branch first." : mine.length ? `${mine.length} employee${mine.length === 1 ? "" : "s"} at ${branch.selectedOptions[0].text}.` : `Nobody is at ${branch.selectedOptions[0].text}.`;
+                details();
+            }
+            const chosen = "@(Model.EmployeeId > 0 ? Model.EmployeeId.ToString() : "")";
+            branch.addEventListener("change", () => fill());
+            employee.addEventListener("change", details);
+            fill(chosen);
+        })();
+    </script>
+}

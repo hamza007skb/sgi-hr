@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.AttendancePage"
+               x:DataType="pages:AttendancePage"
+               x:Name="page"
+               Title="Attendance"
+               BackgroundColor="#F5F7FB">
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Fix a day" Clicked="OnCorrection" />
+    </ContentPage.ToolbarItems>
+    <Grid RowDefinitions="Auto,Auto,*" Padding="16,12,16,0" RowSpacing="12">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+            <Button Text="‹" FontSize="22" WidthRequest="44" BackgroundColor="White" TextColor="{StaticResource Primary}" Clicked="OnPrevious" />
+            <Label x:Name="MonthLabel" Grid.Column="1" FontSize="18" FontAttributes="Bold" TextColor="#0F172A" HorizontalOptions="Center" VerticalOptions="Center" />
+            <Button Grid.Column="2" Text="›" FontSize="22" WidthRequest="44" BackgroundColor="White" TextColor="{StaticResource Primary}" Clicked="OnNext" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="10"><VerticalStackLayout><Label x:Name="PresentCount" FontSize="18" FontAttributes="Bold" TextColor="#166534" /><Label Text="present" FontSize="11" TextColor="#64748B" /></VerticalStackLayout></Border>
+            <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="10"><VerticalStackLayout><Label x:Name="AbsentCount" FontSize="18" FontAttributes="Bold" TextColor="#991B1B" /><Label Text="absent" FontSize="11" TextColor="#64748B" /></VerticalStackLayout></Border>
+            <Border Grid.Column="2" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="10"><VerticalStackLayout><Label x:Name="LateCount" FontSize="18" FontAttributes="Bold" TextColor="#854D0E" /><Label Text="late" FontSize="11" TextColor="#64748B" /></VerticalStackLayout></Border>
+            <Border Grid.Column="3" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="10"><VerticalStackLayout><Label x:Name="LeaveCount" FontSize="18" FontAttributes="Bold" TextColor="#3730A3" /><Label Text="leave" FontSize="11" TextColor="#64748B" /></VerticalStackLayout></Border>
+        </Grid>
+        <RefreshView Grid.Row="2" x:Name="Refresh" Refreshing="OnRefreshing" RefreshColor="{StaticResource Primary}">
+            <CollectionView x:Name="Days" ItemsSource="{Binding Rows}">
+                <CollectionView.EmptyView>
+                    <Label Text="No attendance for this month." TextColor="#94A3B8" HorizontalOptions="Center" Margin="0,40" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="pages:DayRow">
+                        <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="12" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
+                                <VerticalStackLayout VerticalOptions="Center">
+                                    <Label Text="{Binding Day}" FontSize="20" FontAttributes="Bold" TextColor="#0F172A" HorizontalOptions="Center" />
+                                    <Label Text="{Binding Weekday}" FontSize="11" TextColor="#64748B" HorizontalOptions="Center" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2">
+                                    <Label Text="{Binding Times}" FontSize="15" TextColor="#0F172A" />
+                                    <Label Text="{Binding Detail}" FontSize="12" TextColor="#64748B" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="2" BackgroundColor="{Binding StatusBack}" StrokeThickness="0" StrokeShape="RoundRectangle 10" Padding="10,4" VerticalOptions="Center">
+                                    <Label Text="{Binding Status}" TextColor="{Binding StatusFore}" FontSize="12" FontAttributes="Bold" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</pages:AppPage>

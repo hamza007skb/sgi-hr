@@ -1,0 +1,93 @@
+@model DailyAttendanceViewModel
+@{
+    ViewData["Title"] = "Attendance";
+    object Route(string? status) => new { date = Model.Date.ToString("yyyy-MM-dd"), Model.BranchId, Model.DepartmentId, status };
+    var tiles = new[]
+    {
+        ("present", "Present", "bi-person-check", "tint-green"),
+        ("late", "Late", "bi-alarm", "tint-amber"),
+        ("absent", "Absent", "bi-person-x", "tint-rose"),
+        ("leave", "On leave", "bi-calendar2-check", "tint-indigo"),
+        ("missing", "Missing punch", "bi-exclamation-diamond", "tint-amber"),
+        ("notin", Model.IsToday ? "Not in yet" : "No record", "bi-hourglass", "tint-sky"),
+    };
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>@(Model.IsToday ? "Today" : Model.Date.ToString("dddd"))</h1><p>@Model.Date.ToString("dd MMMM yyyy") · @Model.Rows.Count employees shown</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-light border" href="@Url.Action("Index", new { date = Model.Date.AddDays(-1).ToString("yyyy-MM-dd"), Model.BranchId, Model.DepartmentId })"><i class="bi bi-chevron-left"></i></a>
+        <a class="btn btn-light border" href="@Url.Action("Index", new { date = Model.Date.AddDays(1).ToString("yyyy-MM-dd"), Model.BranchId, Model.DepartmentId })"><i class="bi bi-chevron-right"></i></a>
+        <button class="btn btn-light border" data-bs-toggle="modal" data-bs-target="#punchModal"><i class="bi bi-plus-lg me-1"></i>Manual punch</button>
+        <form asp-action="Reprocess" method="post">
+            <input type="hidden" name="from" value="@Model.Date.ToString("yyyy-MM-dd")" /><input type="hidden" name="to" value="@Model.Date.ToString("yyyy-MM-dd")" />
+            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+            <button class="btn btn-light border" title="Recalculate this day from punches, leave and holidays"><i class="bi bi-arrow-repeat me-1"></i>Recalculate</button>
+        </form>
+    </div>
+</div>
+
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label" for="date">Date</label><input id="date" name="date" type="date" value="@Model.Date.ToString("yyyy-MM-dd")" class="form-control" /></div>
+        <div class="col-md-3"><label class="form-label" for="branchId">Branch</label><select id="branchId" name="branchId" class="form-select" asp-items="ViewBag.Branches"><option value="">All</option></select></div>
+        <div class="col-md-4"><label class="form-label" for="departmentId">Department</label><select id="departmentId" name="departmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">All</option></select></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-primary">Show</button></div>
+    </div>
+</form>
+
+<div class="row g-2 mb-3">
+    @foreach (var (key, label, icon, tint) in tiles)
+    {
+        <div class="col-6 col-md-4 col-xl-2">
+            <a class="card stat stat-link py-2 @(Model.Status == key ? "selected" : "")" href="@Url.Action("Index", Route(Model.Status == key ? null : key))">
+                <div class="stat-icon @tint"><i class="bi @icon"></i></div>
+                <div><div class="stat-value">@Model.Counts[key]</div><div class="stat-label">@label</div></div>
+            </a>
+        </div>
+    }
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Employee</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>Early</th><th>OT</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var (e, d) in Model.Rows)
+            {
+                var (code, css, label) = AttendanceUi.Badge(d);
+                <tr class="row-link" data-href="@Url.Action("Employee", new { id = e.Id, year = Model.Date.Year, month = Model.Date.Month })">
+                    <td><div class="person">@Html.Avatar(e, "avatar-sm")<div><div class="person-name">@e.FullName</div><div class="person-sub">@e.EmployeeCode · @e.Department?.Name</div></div></div></td>
+                    <td><span class="att-label @css"><span class="att @css">@code</span>@label</span></td>
+                    <td>@AttendanceUi.Time(d?.FirstIn)</td>
+                    <td>@AttendanceUi.Time(d?.LastOut)</td>
+                    <td>@AttendanceUi.Hours(d?.WorkedMinutes ?? 0)</td>
+                    <td class="@(d?.LateMinutes > 0 ? "text-warning fw-semibold" : "")">@(d?.LateMinutes > 0 ? $"{d.LateMinutes}m" : "—")</td>
+                    <td>@(d?.EarlyLeaveMinutes > 0 ? $"{d.EarlyLeaveMinutes}m" : "—")</td>
+                    <td>@AttendanceUi.Hours(d?.OvertimeMinutes ?? 0)</td>
+                    <td class="text-end"><i class="bi bi-chevron-right text-muted"></i></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Rows.Count == 0) { <div class="empty"><i class="bi bi-people"></i>Nobody matches.</div> }
+    </div>
+</div>
+
+<div class="modal fade" id="punchModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <form asp-action="AddPunch" method="post" class="modal-content">
+            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+            <div class="modal-header"><h5 class="modal-title">Add a manual punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body row g-2">
+                <div class="col-12"><label class="form-label req" for="employeeId">Employee</label><select id="employeeId" name="employeeId" class="form-select" asp-items="ViewBag.Employees" required></select></div>
+                <div class="col-5"><label class="form-label req" for="pdate">Date</label><input id="pdate" name="date" type="date" value="@Model.Date.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                <div class="col-4"><label class="form-label req" for="ptime">Time</label><input id="ptime" name="time" type="time" class="form-control" required /></div>
+                <div class="col-3"><label class="form-label" for="direction">Type</label><select id="direction" name="direction" class="form-select"><option value="1">In</option><option value="2">Out</option></select></div>
+                <div class="col-12"><label class="form-label req" for="note">Reason</label><input id="note" name="note" class="form-control" required placeholder="e.g. Device offline, confirmed by supervisor" /></div>
+                <div class="col-12 form-text">Recorded as a manual punch with your name, alongside any device punches.</div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Add punch</button></div>
+        </form>
+    </div>
+</div>

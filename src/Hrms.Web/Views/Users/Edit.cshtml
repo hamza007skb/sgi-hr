@@ -1,0 +1,186 @@
+@model Hrms.Web.Controllers.UsersController.Form
+@{
+    var isNew = Model.Id is null;
+    ViewData["Title"] = isNew ? "Add login" : Model.FullName;
+    var company = (Company)ViewBag.AccessCompany;
+    int? routeCompany = ViewBag.RouteCompanyId;
+    var canManage = ViewBag.CanManage is true;
+    var canManageAdmins = ViewBag.CanManageAdmins is true;
+    var holdsAdmin = ViewBag.HoldsAdmin is true;
+    var isSelf = ViewBag.IsSelf is true;
+    var roles = (List<AccessRole>)ViewBag.Roles;
+    var branches = (List<Branch>)ViewBag.Branches;
+    var departments = (List<Department>)ViewBag.Departments;
+    // An administrator's login can only be changed by another administrator (or platform staff).
+    var readOnly = !canManage || (holdsAdmin && !canManageAdmins);
+    // For the live "what they can do" summary.
+    var catalogue = System.Text.Json.JsonSerializer.Serialize(Permissions.Company.SelectMany(m => m.Grants.Select(g => new { key = g.Key, module = m.Name, label = g.Label })));
+}
+<partial name="_AccessTabs" />
+<a class="back-link" asp-action="Index" asp-route-companyId="@routeCompany"><i class="bi bi-arrow-left"></i>Back to logins</a>
+<div class="page-head">
+    <div><h1>@(isNew ? "Add login" : Model.FullName)</h1>
+        <p>@(isNew ? $"A new login for {company.Name}. Their sign-in details and the portal link are emailed to them." : $"Last sign-in {Ui.Date(Model.LastLoginUtc)}")</p></div>
+</div>
+@if (readOnly && canManage)
+{
+    <div class="alert alert-warning small"><i class="bi bi-lock me-1"></i>This login is a company administrator. Only another administrator can change it.</div>
+}
+<form asp-action="Edit" asp-route-companyId="@routeCompany" method="post" novalidate>
+    <input type="hidden" asp-for="Id" />
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+    <fieldset disabled="@readOnly">
+    <div class="row g-3">
+        <div class="col-xl-7">
+            <div class="card mb-3">
+                <div class="card-header"><i class="bi bi-person-badge"></i> Login</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-6"><label asp-for="FullName" class="form-label req"></label><input asp-for="FullName" class="form-control" /><span asp-validation-for="FullName" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="Email" class="form-label req">Sign-in email</label><input asp-for="Email" class="form-control" type="email" autocomplete="off" /><span asp-validation-for="Email" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="Password" class="form-label">@(isNew ? "Temporary password (optional)" : "Set a new password")</label>
+                        <input asp-for="Password" class="form-control" autocomplete="new-password" placeholder="@(isNew ? "Blank makes one up" : "Blank keeps the current one")" /><span asp-validation-for="Password" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="EmployeeId" class="form-label"></label>
+                        <select asp-for="EmployeeId" class="form-select" asp-items="ViewBag.Employees" data-searchable="Type a name or code…"><option value="">— Not an employee —</option></select>
+                        <span asp-validation-for="EmployeeId" class="field-validation-error"></span>
+                        <div class="form-text">Linked logins get self-service: their own attendance, leave and payslips, and the mobile app.</div></div>
+                    <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" disabled="@isSelf" /><label asp-for="IsActive" class="form-check-label"></label></div>
+                        @if (isSelf) { <input type="hidden" name="IsActive" value="true" /><div class="form-text">You can't switch off your own login.</div> }
+                        <span asp-validation-for="IsActive" class="field-validation-error"></span></div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header justify-content-between"><span><i class="bi bi-ui-checks-grid"></i> Roles</span>
+                    <a class="small" asp-controller="AccessRoles" asp-action="Index" asp-route-companyId="@routeCompany">Roles &amp; permissions</a></div>
+                <div class="card-body">
+                    <div class="row g-2" id="roleChoices">
+                        @foreach (var r in roles)
+                        {
+                            var locked = r.IsLocked && !canManageAdmins;
+                            <div class="col-md-6">
+                                <label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block @(Model.RoleIds.Contains(r.Id) ? "border-primary-subtle bg-primary-subtle bg-opacity-25" : "")">
+                                    <input class="form-check-input" type="checkbox" name="RoleIds" value="@r.Id" checked="@Model.RoleIds.Contains(r.Id)" disabled="@locked"
+                                           data-role-permissions="@(r.IsLocked ? Permissions.All : r.Permissions)" />
+                                    <span class="fw-semibold">@r.Name</span>
+                                    @if (r.IsLocked) { <i class="bi bi-lock-fill text-muted ms-1" title="Everything in the company"></i> }
+                                    @if (r.RequireTwoFactor || r.IsLocked) { <i class="bi bi-shield-check text-muted ms-1" title="Requires two-step sign-in"></i> }
+                                    @if (r.Description is not null) { <span class="d-block small text-muted">@r.Description</span> }
+                                </label>
+                                @if (locked && Model.RoleIds.Contains(r.Id)) { <input type="hidden" name="RoleIds" value="@r.Id" /> }
+                            </div>
+                        }
+                    </div>
+                    <span asp-validation-for="RoleIds" class="field-validation-error"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-5">
+            <div class="card mb-3">
+                <div class="card-header"><i class="bi bi-list-check"></i> What they'll be able to do</div>
+                <div class="card-body perm-summary small" id="permSummary" data-catalogue="@catalogue"></div>
+                <div class="card-body border-top small text-muted pt-2">Everyone can also use self-service and approve their own team's requests.</div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header"><i class="bi bi-funnel"></i> Which employees they see</div>
+                <div class="card-body">
+                    <div class="form-check"><input class="form-check-input" type="radio" name="LimitData" id="scope-all" value="false" checked="@(!Model.LimitData)" />
+                        <label class="form-check-label" for="scope-all"><strong>All employees</strong></label></div>
+                    <div class="form-check"><input class="form-check-input" type="radio" name="LimitData" id="scope-some" value="true" checked="@Model.LimitData" />
+                        <label class="form-check-label" for="scope-some"><strong>Only some branches or departments</strong></label></div>
+                    <span asp-validation-for="LimitData" class="field-validation-error"></span>
+                    <div id="scopeLists" class="mt-3" hidden="@(!Model.LimitData)">
+                        <div class="row g-3">
+                            <div class="col-sm-6">
+                                <div class="small fw-semibold mb-1">Branches</div>
+                                @foreach (var b in branches)
+                                {
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" name="BranchIds" value="@b.Id" id="sb-@b.Id" checked="@Model.BranchIds.Contains(b.Id)" /><label class="form-check-label" for="sb-@b.Id">@b.Name</label></div>
+                                }
+                                <div class="form-text">None ticked: every branch.</div>
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="small fw-semibold mb-1">Departments</div>
+                                @foreach (var d in departments)
+                                {
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" name="DepartmentIds" value="@d.Id" id="sd-@d.Id" checked="@Model.DepartmentIds.Contains(d.Id)" /><label class="form-check-label" for="sd-@d.Id">@d.Name</label></div>
+                                }
+                                <div class="form-text">None ticked: every department.</div>
+                            </div>
+                        </div>
+                        <div class="form-text mt-2">Ticking both means an employee must be in one of the branches <em>and</em> one of the departments. Lists, profiles, attendance, leave, salaries, loans and payslips all follow it; they always see their own records. Company administrators always see everyone.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    </fieldset>
+    @if (!readOnly)
+    {
+        <div class="sticky-actions">
+            <a class="btn btn-light" asp-action="Index" asp-route-companyId="@routeCompany">Cancel</a>
+            <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Create login" : "Save login")</button>
+        </div>
+    }
+</form>
+@if (!isNew)
+{
+    <div class="card mt-3" style="max-width:760px">
+        <div class="card-header"><i class="bi bi-phone"></i> Two-step sign-in</div>
+        <div class="card-body d-flex flex-wrap gap-3 align-items-center justify-content-between">
+            @if (Model.TwoFactorEnabled)
+            {
+                <div><span class="badge text-bg-success me-1">On</span> Signs in with a code from an authenticator app.
+                    <div class="small text-muted">Lost their phone and their recovery codes? Reset it, and they set up a new phone at their next sign-in.</div></div>
+                @if (canManage && !isSelf && (!holdsAdmin || canManageAdmins))
+                {
+                    <form asp-action="ResetTwoFactor" asp-route-id="@Model.Id" asp-route-companyId="@routeCompany" method="post" data-confirm="Reset two-step sign-in for @Model.FullName? Their current authenticator and recovery codes will stop working.">
+                        <button class="btn btn-outline-danger btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset</button>
+                    </form>
+                }
+            }
+            else
+            {
+                <div><span class="badge text-bg-secondary me-1">Off</span>
+                    @if (roles.Any(r => Model.RoleIds.Contains(r.Id) && (r.RequireTwoFactor || r.IsLocked))) { <span>Their role requires it; they'll be asked to set it up at their next sign-in.</span> }
+                    else { <span>They can turn it on from their own menu.</span> }</div>
+            }
+        </div>
+    </div>
+}
+@section Scripts {
+    <script>
+        (() => {
+            // What the ticked roles allow, together.
+            const box = document.getElementById("permSummary");
+            const catalogue = JSON.parse(box.dataset.catalogue);
+            const render = () => {
+                const keys = new Set();
+                let all = false;
+                document.querySelectorAll('#roleChoices input[name="RoleIds"]').forEach(i => {
+                    if (!i.checked) return;
+                    const p = (i.dataset.rolePermissions || "").split(/\s+/).filter(Boolean);
+                    if (p.includes("*")) all = true;
+                    p.forEach(k => keys.add(k));
+                });
+                if (all) { box.innerHTML = '<span class="badge text-bg-dark">Everything in the company</span>'; return; }
+                const byModule = new Map();
+                catalogue.filter(c => keys.has(c.key)).forEach(c => byModule.set(c.module, [...(byModule.get(c.module) || []), c.label]));
+                box.innerHTML = byModule.size === 0
+                    ? '<span class="text-muted">Self-service only</span>'
+                    : [...byModule].map(([m, labels]) => `<span class="badge text-bg-light border me-1 mb-1">${m}: ${labels.join(", ")}</span>`).join("");
+            };
+            document.getElementById("roleChoices").addEventListener("change", e => {
+                const card = e.target.closest("label");
+                if (card) card.classList.toggle("border-primary-subtle", e.target.checked), card.classList.toggle("bg-primary-subtle", e.target.checked), card.classList.toggle("bg-opacity-25", e.target.checked);
+                render();
+            });
+            render();
+
+            // Data access lists show only when limiting.
+            const lists = document.getElementById("scopeLists");
+            document.querySelectorAll('input[name="LimitData"]').forEach(r => r.addEventListener("change", () => lists.hidden = !document.getElementById("scope-some").checked));
+        })();
+    </script>
+}

@@ -1,0 +1,49 @@
+@model List<Interview>
+@{
+    ViewData["Title"] = "My interviews";
+    int me = ViewBag.Me;
+    var now = DateTime.Now;
+    var upcoming = Model.Where(i => i.Status == InterviewStatus.Scheduled && i.ScheduledAt >= now.AddHours(-2)).ToList();
+    var past = Model.Except(upcoming).OrderByDescending(i => i.ScheduledAt).ToList();
+}
+<div class="page-head"><div><h1>My interviews</h1><p>Interviews you're on the panel for. Your feedback is your own: other panelists' scores aren't shown here.</p></div></div>
+@foreach (var (title, list) in new[] { ("Coming up", upcoming), ("Past", past) })
+{
+    <h2 class="h6 text-uppercase text-muted mt-3">@title</h2>
+    @foreach (var i in list)
+    {
+        var a = i.JobApplication!;
+        var mine = i.Scorecards.FirstOrDefault(s => s.InterviewerId == me);
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex justify-content-between flex-wrap gap-2">
+                    <div>
+                        <div class="fw-semibold text-dark fs-6">@a.Candidate!.FullName <span class="text-muted fw-normal">for @a.JobOpening!.Title</span></div>
+                        <div class="small text-muted">@i.Title · @i.ScheduledAt.ToString("dddd dd MMM, HH:mm") · @i.DurationMinutes min · @i.Mode.Humanize()@(i.Location is null ? "" : $" · {i.Location}")</div>
+                        <div class="small text-muted">With @string.Join(", ", i.Panel.Select(p => p.Employee?.FullName))</div>
+                    </div>
+                    <div class="d-flex gap-2 align-items-start">
+                        @if (a.Candidate.CvPath is not null) { <a class="btn btn-sm btn-light border" asp-controller="Interviews" asp-action="Cv" asp-route-id="@i.Id"><i class="bi bi-file-earmark-person me-1"></i>CV</a> }
+                        @if (mine is not null) { <span class="badge text-bg-success">Feedback sent</span> }
+                    </div>
+                </div>
+                @if (i.Status != InterviewStatus.Cancelled)
+                {
+                    <form asp-controller="Interviews" asp-action="Feedback" asp-route-id="@i.Id" method="post" class="row g-2 mt-2 border-top pt-3">
+                        <div class="col-md-3"><label class="form-label">Rating</label>
+                            <select name="rating" class="form-select">@for (var r = 5; r >= 1; r--) { <option value="@r" selected="@(mine?.Rating == r)">@r — @(r switch { 5 => "Outstanding", 4 => "Strong", 3 => "Adequate", 2 => "Weak", _ => "Poor" })</option> }</select></div>
+                        <div class="col-md-3"><label class="form-label">Recommendation</label>
+                            <select name="recommendation" class="form-select">
+                                @foreach (var (val, label) in new[] { (Recommendation.StrongYes, "Strong yes"), (Recommendation.Yes, "Yes"), (Recommendation.No, "No"), (Recommendation.StrongNo, "Strong no") })
+                                { <option value="@((int)val)" selected="@(mine?.Recommendation == val)">@label</option> }
+                            </select></div>
+                        <div class="col-md-6"><label class="form-label">Strengths</label><input name="strengths" class="form-control" value="@mine?.Strengths" maxlength="1000" /></div>
+                        <div class="col-md-9"><label class="form-label">Concerns</label><input name="concerns" class="form-control" value="@mine?.Concerns" maxlength="1000" /></div>
+                        <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100">@(mine is null ? "Send feedback" : "Update feedback")</button></div>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+    @if (list.Count == 0) { <div class="card"><div class="empty">Nothing here.</div></div> }
+}

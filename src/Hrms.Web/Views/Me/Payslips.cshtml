@@ -1,0 +1,26 @@
+@model List<Payslip>
+@{
+    ViewData["Title"] = "My payslips";
+}
+<div class="page-head"><div><h1>My payslips</h1><p>Payslips appear here once payroll is approved. Each one opens with your date of birth as DDMMYY, and so does its PDF.</p></div></div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Month</th><th>Paid</th><th class="text-end"></th></tr></thead>
+            <tbody>
+            @foreach (var p in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Payslip", new { id = p.Id })">
+                    <td class="person-name"><i class="bi bi-lock text-muted me-2"></i>@p.PayrollRun!.PeriodStart.ToString("MMMM yyyy")</td>
+                    <td>@(p.PayrollRun.PaidOn is { } d ? Ui.Date(d) : "Approved, not yet paid")</td>
+                    <td class="text-end text-nowrap">
+                        <a class="btn btn-sm btn-light border" asp-action="PayslipPdf" asp-route-id="@p.Id" title="Opens with your date of birth (DDMMYY)"><i class="bi bi-file-earmark-lock me-1"></i>PDF</a>
+                        <i class="bi bi-chevron-right text-muted ms-2"></i>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-receipt"></i>No payslips yet.</div> }
+    </div>
+</div>

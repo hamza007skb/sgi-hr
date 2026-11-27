@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.ApplyLeavePage"
+               x:Name="page"
+               Title="Apply for leave"
+               BackgroundColor="#F5F7FB">
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="14">
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Leave type" FontAttributes="Bold" TextColor="#334155" />
+                    <Picker x:Name="Type" Title="Choose" SelectedIndexChanged="OnTypeChanged" />
+                    <Label x:Name="TypeBalance" FontSize="12" TextColor="#64748B" />
+                    <Label Text="From" FontAttributes="Bold" TextColor="#334155" />
+                    <DatePicker x:Name="From" Format="ddd d MMM yyyy" DateSelected="OnFromChanged" />
+                    <Label Text="To" FontAttributes="Bold" TextColor="#334155" />
+                    <DatePicker x:Name="To" Format="ddd d MMM yyyy" />
+                    <Grid x:Name="HalfRow" ColumnDefinitions="*,Auto">
+                        <Label Text="Half day" FontAttributes="Bold" TextColor="#334155" VerticalOptions="Center" />
+                        <Switch x:Name="Half" Grid.Column="1" Toggled="OnHalfToggled" />
+                    </Grid>
+                    <Picker x:Name="Session" IsVisible="False">
+                        <Picker.Items>
+                            <x:String>Morning (first half)</x:String>
+                            <x:String>Afternoon (second half)</x:String>
+                        </Picker.Items>
+                    </Picker>
+                    <Label Text="Reason" FontAttributes="Bold" TextColor="#334155" />
+                    <Editor x:Name="Reason" AutoSize="TextChanges" MaxLength="500" Placeholder="Why you need the time off" />
+                </VerticalStackLayout>
+            </Border>
+            <Label Text="Weekly offs and holidays inside the dates are not counted (unless the leave type says so)." FontSize="12" TextColor="#64748B" />
+            <Button Text="Send request" Clicked="OnSubmit" HeightRequest="50" CornerRadius="12" FontAttributes="Bold" />
+            <ActivityIndicator IsRunning="{Binding Loading, Source={x:Reference page}}" IsVisible="{Binding Loading, Source={x:Reference page}}" Color="{StaticResource Primary}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:AppPage>

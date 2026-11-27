@@ -1,0 +1,35 @@
+@model IEnumerable<(int Id, string Name, bool AllowHalfDay)>
+@* The fields of a leave application, shared by self-service and HR. Binds to ApplyLeaveRequest. *@
+@{
+    var today = DateTime.Today.ToString("yyyy-MM-dd");
+}
+<div class="col-12"><label class="form-label req" for="LeaveTypeId">Leave type</label>
+    <select id="LeaveTypeId" name="LeaveTypeId" class="form-select" required>
+        @foreach (var t in Model) { <option value="@t.Id" data-half="@(t.AllowHalfDay ? "1" : "0")">@t.Name</option> }
+    </select></div>
+<div class="col-6"><label class="form-label req" for="FromDate">From</label><input id="FromDate" name="FromDate" type="date" value="@today" class="form-control" required /></div>
+<div class="col-6"><label class="form-label req" for="ToDate">To</label><input id="ToDate" name="ToDate" type="date" value="@today" class="form-control" required /></div>
+<div class="col-12 d-flex align-items-center gap-3 flex-wrap" id="halfDayRow">
+    <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="IsHalfDay" name="IsHalfDay" value="true" /><label class="form-check-label" for="IsHalfDay">Half day</label></div>
+    <select name="HalfDaySession" class="form-select form-select-sm w-auto" id="HalfDaySession" disabled>
+        <option value="1">First half (morning)</option><option value="2">Second half (afternoon)</option>
+    </select>
+</div>
+<div class="col-12"><label class="form-label req" for="Reason">Reason</label><textarea id="Reason" name="Reason" rows="2" class="form-control" required maxlength="500"></textarea></div>
+<script>
+    (() => {
+        const type = document.getElementById("LeaveTypeId"), half = document.getElementById("IsHalfDay"), session = document.getElementById("HalfDaySession");
+        const from = document.getElementById("FromDate"), to = document.getElementById("ToDate"), row = document.getElementById("halfDayRow");
+        const sync = () => {
+            const allowed = type.selectedOptions[0]?.dataset.half === "1";
+            row.style.display = allowed ? "" : "none";
+            if (!allowed) half.checked = false;
+            session.disabled = !half.checked;
+            if (half.checked) to.value = from.value;
+            to.readOnly = half.checked;
+        };
+        from.addEventListener("change", () => { if (to.value < from.value || half.checked) to.value = from.value; });
+        [type, half].forEach(x => x.addEventListener("change", sync));
+        sync();
+    })();
+</script>

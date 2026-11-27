@@ -1,0 +1,127 @@
+@model DashboardViewModel
+@{
+    ViewData["Title"] = "Dashboard";
+    var maxDept = Math.Max(1, Model.ByDepartment.Select(s => s.Count).DefaultIfEmpty().Max());
+    var maxBranch = Math.Max(1, Model.ByBranch.Select(s => s.Count).DefaultIfEmpty().Max());
+    var femalePct = Model.Headcount == 0 ? 0 : (int)Math.Round(100.0 * Model.Female / Model.Headcount);
+}
+<div class="page-head">
+    <div>
+        <h1>Good @(DateTime.Now.Hour < 12 ? "morning" : DateTime.Now.Hour < 17 ? "afternoon" : "evening"), @User.DisplayName().Split(' ')[0]</h1>
+        <p>@User.CompanyName() · @DateTime.Today.ToString("dddd, dd MMMM yyyy")</p>
+    </div>
+    <a class="btn btn-primary" asp-controller="Employees" asp-action="Create"><i class="bi bi-person-plus me-1"></i> Add employee</a>
+</div>
+@{ var celebrations = new Hrms.Web.Services.SelfService.CelebrationBanners(Model.Celebrations, Model.CompanyName, User.EmployeeId(), Model.Today); }
+<partial name="_Celebrations" model="celebrations" />
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-indigo"><i class="bi bi-people"></i></div><div><div class="stat-value">@Model.Headcount</div><div class="stat-label">Current employees</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-green"><i class="bi bi-person-plus"></i></div><div><div class="stat-value">@Model.JoinedThisMonth</div><div class="stat-label">Joined this month</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-rose"><i class="bi bi-person-dash"></i></div><div><div class="stat-value">@Model.LeftThisMonth</div><div class="stat-label">Left this month</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value">@Model.OnProbation</div><div class="stat-label">On probation · @femalePct% women</div></div></div></div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header justify-content-between"><span><i class="bi bi-fingerprint"></i> Attendance today</span><a class="small" asp-controller="Attendance" asp-action="Index">Open daily view <i class="bi bi-arrow-right"></i></a></div>
+    <div class="card-body row g-3 text-center">
+        <div class="col-6 col-md"><a class="text-decoration-none" asp-controller="Attendance" asp-action="Index" asp-route-status="present"><div class="stat-value text-success">@Model.CheckedInToday</div><div class="stat-label">checked in of @Model.Headcount</div></a></div>
+        <div class="col-6 col-md"><a class="text-decoration-none" asp-controller="Attendance" asp-action="Index" asp-route-status="late"><div class="stat-value text-warning">@Model.LateToday</div><div class="stat-label">late</div></a></div>
+        <div class="col-6 col-md"><a class="text-decoration-none" asp-controller="Attendance" asp-action="Index" asp-route-status="leave"><div class="stat-value" style="color:#4338ca">@Model.OnLeaveToday</div><div class="stat-label">on leave</div></a></div>
+        <div class="col-6 col-md"><a class="text-decoration-none" asp-controller="Attendance" asp-action="Index" asp-route-date="@DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd")" asp-route-status="absent"><div class="stat-value text-danger">@Model.AbsentYesterday</div><div class="stat-label">absent yesterday</div></a></div>
+        <div class="col-12 col-md"><a class="text-decoration-none" asp-controller="Approvals" asp-action="Index"><div class="stat-value">@Model.PendingApprovals</div><div class="stat-label">awaiting approval</div></a></div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-diagram-3"></i> Headcount by department</div>
+            <div class="card-body">
+                @foreach (var s in Model.ByDepartment)
+                {
+                    <div class="bar-row"><span class="bar-label" title="@s.Label">@s.Label</span><div class="bar-track"><div class="bar-fill" style="width:@(100 * s.Count / maxDept)%"></div></div><strong class="text-end">@s.Count</strong></div>
+                }
+                @if (Model.ByDepartment.Count == 0) { <div class="empty"><i class="bi bi-diagram-3"></i>No employees yet.</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-geo-alt"></i> Headcount by branch</div>
+            <div class="card-body">
+                @foreach (var s in Model.ByBranch)
+                {
+                    <div class="bar-row"><span class="bar-label" title="@s.Label">@s.Label</span><div class="bar-track"><div class="bar-fill" style="width:@(100 * s.Count / maxBranch)%"></div></div><strong class="text-end">@s.Count</strong></div>
+                }
+                @if (Model.ByBranch.Count == 0) { <div class="empty"><i class="bi bi-geo-alt"></i>No employees yet.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6 col-xl-4">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-stars"></i> Recent joiners</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var e in Model.RecentJoiners)
+                    {
+                        <li>
+                            <a class="person flex-grow-1 text-decoration-none" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id">
+                                @Html.Avatar(e, "avatar-sm")
+                                <span class="min-w-0"><span class="person-name d-block">@e.FullName</span><span class="person-sub">@e.Designation?.Title · @e.Department?.Name</span></span>
+                            </a>
+                            <span class="small text-muted text-nowrap">@Ui.Date(e.DateOfJoining)</span>
+                        </li>
+                    }
+                </ul>
+                @if (Model.RecentJoiners.Count == 0) { <div class="empty">Nobody yet.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6 col-xl-4">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-hourglass-split"></i> Probation ending (30 days)</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var e in Model.ProbationEnding)
+                    {
+                        var overdue = e.ProbationEndDate < DateOnly.FromDateTime(DateTime.Today);
+                        <li>
+                            <a class="person flex-grow-1 text-decoration-none" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id">
+                                @Html.Avatar(e, "avatar-sm")
+                                <span><span class="person-name d-block">@e.FullName</span><span class="person-sub">@e.Designation?.Title</span></span>
+                            </a>
+                            <span class="badge @(overdue ? "text-bg-danger" : "text-bg-warning")">@(overdue ? "Overdue " : "")@Ui.Date(e.ProbationEndDate)</span>
+                        </li>
+                    }
+                </ul>
+                @if (Model.ProbationEnding.Count == 0) { <div class="empty"><i class="bi bi-check2-circle"></i>No reviews due.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-12 col-xl-4">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-bell"></i> Reminders</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var e in Model.Birthdays)
+                    {
+                        <li><i class="bi bi-cake2 text-danger"></i><a class="flex-grow-1" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id">@e.FullName</a><span class="small text-muted">Birthday @e.DateOfBirth!.Value.ToString("dd MMM")</span></li>
+                    }
+                    @foreach (var e in Model.ContractsEnding)
+                    {
+                        <li><i class="bi bi-file-earmark-text text-warning"></i><a class="flex-grow-1" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id">@e.FullName</a><span class="small text-muted">Contract ends @Ui.Date(e.ContractEndDate)</span></li>
+                    }
+                    @foreach (var d in Model.ExpiringDocuments)
+                    {
+                        <li><i class="bi bi-file-earmark-x text-danger"></i><a class="flex-grow-1" asp-controller="Employees" asp-action="Details" asp-route-id="@d.EmployeeId" asp-route-tab="documents">@d.Title · @d.Employee?.FullName</a><span class="small text-muted">Expires @Ui.Date(d.ExpiryDate)</span></li>
+                    }
+                </ul>
+                @if (Model.Birthdays.Count + Model.ContractsEnding.Count + Model.ExpiringDocuments.Count == 0) { <div class="empty"><i class="bi bi-bell-slash"></i>Nothing coming up.</div> }
+            </div>
+        </div>
+    </div>
+</div>

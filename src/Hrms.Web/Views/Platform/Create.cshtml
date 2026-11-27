@@ -1,0 +1,30 @@
+@model Hrms.Web.Controllers.PlatformController.NewCompanyModel
+@{
+    ViewData["Title"] = "New company";
+}
+<div class="page-head"><div><h1>New client company</h1><p>Creates the company, a head-office branch and its first administrator login.</p></div></div>
+<form asp-action="Create" method="post" style="max-width:860px">
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-building"></i> Company</div>
+        <div class="card-body row g-3">
+            <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="Code" class="form-label req"></label><input asp-for="Code" class="form-control" placeholder="e.g. acme" /><span asp-validation-for="Code" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="Country" class="form-label req"></label><input asp-for="Country" class="form-control" /><span asp-validation-for="Country" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="CurrencyCode" class="form-label req"></label><input asp-for="CurrencyCode" class="form-control text-uppercase" maxlength="3" /><span asp-validation-for="CurrencyCode" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="TimeZoneId" class="form-label req"></label><input asp-for="TimeZoneId" class="form-control" list="tz" /><datalist id="tz">@foreach (var z in TimeZoneInfo.GetSystemTimeZones()) { <option value="@z.Id">@z.DisplayName</option> }<option value="Asia/Karachi" /><option value="Asia/Dubai" /><option value="Asia/Riyadh" /></datalist><span asp-validation-for="TimeZoneId" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="PayFrequency" class="form-label"></label><select asp-for="PayFrequency" class="form-select" asp-items="Ui.EnumOptions<PayFrequency>(Model.PayFrequency)"></select></div>
+            <div class="col-md-4"><label asp-for="MaxEmployees" class="form-label req"></label><input asp-for="MaxEmployees" class="form-control" /><span asp-validation-for="MaxEmployees" class="field-validation-error"></span></div>
+        </div>
+    </div>
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-person-gear"></i> First administrator</div>
+        <div class="card-body row g-3">
+            <div class="col-md-4"><label asp-for="AdminName" class="form-label req"></label><input asp-for="AdminName" class="form-control" /><span asp-validation-for="AdminName" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="AdminEmail" class="form-label req"></label><input asp-for="AdminEmail" class="form-control" /><span asp-validation-for="AdminEmail" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="AdminPassword" class="form-label req"></label><input asp-for="AdminPassword" class="form-control" autocomplete="new-password" /><span asp-validation-for="AdminPassword" class="field-validation-error"></span></div>
+        </div>
+    </div>
+    <div class="d-flex gap-2"><button class="btn btn-primary">Create company</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

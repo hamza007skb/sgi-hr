@@ -1,0 +1,178 @@
+@model AuditPageViewModel
+@using Hrms.Web.Services.Audit
+@{
+    ViewData["Title"] = "Audit log";
+    var q = Model.Query;
+    var ctrl = Model.Platform ? "Platform" : "Audit";
+    var act = Model.Platform ? "Audit" : "Index";
+
+    // A link to this page with the current filters, changed by `edit`.
+    string Link(Action<AuditQuery>? edit = null)
+    {
+        var c = new AuditQuery { From = q.From, To = q.To, Kind = q.Kind, Area = q.Area, Record = q.Record, Who = q.Who, Search = q.Search, EmployeeId = q.EmployeeId, CompanyId = q.CompanyId };
+        edit?.Invoke(c);
+        var rv = new RouteValueDictionary();
+        void Add(string key, object? value) { if (value is not null && value.ToString() != "") rv[key] = value; }
+        Add("from", c.From?.ToString("yyyy-MM-dd")); Add("to", c.To?.ToString("yyyy-MM-dd"));
+        Add("kind", c.Kind); Add("area", c.Area); Add("record", c.Record); Add("who", c.Who); Add("search", c.Search);
+        Add("employeeId", c.EmployeeId); Add("companyId", c.CompanyId); Add("before", c.Before);
+        return Url.Action(act, ctrl, rv)!;
+    }
+    const int Visible = 6;
+}
+@if (!Model.Platform) { <partial name="_SetupTabs" /> }
+<div class="page-head">
+    <div>
+        <h1>Audit log</h1>
+        <p>@(Model.Platform ? "Every company's changes and sign-ins, and sign-in attempts on unknown addresses." : "Who changed what, and who signed in. Entries can't be edited or deleted.") Times in @Model.ZoneLabel.</p>
+    </div>
+</div>
+
+<form method="get" action="@Url.Action(act, ctrl)" class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            @if (Model.Platform)
+            {
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label" for="companyId">Company</label>
+                    <select class="form-select form-select-sm" id="companyId" name="companyId"><option value="">All companies</option>
+                        @foreach (var c in Model.Companies) { <option value="@c.Value" selected="@c.Selected">@c.Text</option> }
+                    </select>
+                </div>
+            }
+            <div class="col-6 col-lg-2"><label class="form-label" for="from">From</label><input class="form-control form-control-sm" type="date" id="from" name="from" value="@q.From?.ToString("yyyy-MM-dd")" /></div>
+            <div class="col-6 col-lg-2"><label class="form-label" for="to">To</label><input class="form-control form-control-sm" type="date" id="to" name="to" value="@q.To?.ToString("yyyy-MM-dd")" /></div>
+            <div class="col-sm-6 col-lg-2">
+                <label class="form-label" for="kind">What happened</label>
+                <select class="form-select form-select-sm" id="kind" name="kind"><option value="">Everything</option>
+                    @foreach (var k in AuditDisplay.Kinds) { <option value="@k.Key" selected="@(k.Key == q.Kind)">@k.Label</option> }
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2">
+                <label class="form-label" for="area">Record type</label>
+                <select class="form-select form-select-sm" id="area" name="area"><option value="">Any</option>
+                    @foreach (var a in Model.Areas) { <option value="@a.Value" selected="@a.Selected">@a.Text</option> }
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2">
+                <label class="form-label" for="who">Who</label>
+                <select class="form-select form-select-sm" id="who" name="who"><option value="">Anyone</option>
+                    @foreach (var p in Model.People) { <option value="@p.Value" selected="@p.Selected">@p.Text</option> }
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2"><label class="form-label" for="search">Search</label><input class="form-control form-control-sm" id="search" name="search" value="@q.Search" placeholder="Name, value, email…" /></div>
+            @if (q.EmployeeId is not null) { <input type="hidden" name="employeeId" value="@q.EmployeeId" /> }
+            @if (q.Record is not null) { <input type="hidden" name="record" value="@q.Record" /> }
+            <div class="col-auto d-flex gap-2">
+                <button class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i>Filter</button>
+                @if (q.IsFiltered || q.Record is not null) { <a class="btn btn-light border btn-sm" href="@Url.Action(act, ctrl)">Clear</a> }
+            </div>
+        </div>
+        @if (Model.EmployeeName is not null || Model.RecordName is not null)
+        {
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                @if (Model.EmployeeName is not null)
+                {
+                    <span class="chip"><i class="bi bi-person"></i>About @Model.EmployeeName <a class="text-muted ms-1" href="@Link(c => c.EmployeeId = null)" title="Remove"><i class="bi bi-x"></i></a></span>
+                }
+                @if (Model.RecordName is not null)
+                {
+                    <span class="chip"><i class="bi bi-file-earmark-text"></i>@Model.RecordName <a class="text-muted ms-1" href="@Link(c => { c.Record = null; })" title="Remove"><i class="bi bi-x"></i></a></span>
+                }
+            </div>
+        }
+    </div>
+</form>
+
+@if (Model.Groups.Count == 0)
+{
+    <div class="card"><div class="empty"><i class="bi bi-journal-text"></i>@(q.IsFiltered || q.Before is not null ? "Nothing matches these filters." : "Nothing has been recorded yet.")</div></div>
+}
+else
+{
+    foreach (var day in Model.Groups.GroupBy(g => g.Local.Date))
+    {
+        <div class="audit-day">@day.Key.ToString("dddd, d MMMM yyyy")</div>
+        <div class="card mb-2">
+            @foreach (var g in day)
+            {
+                var h = g.Head;
+                <div class="audit-item">
+                    <div class="audit-time">@g.Local.ToString("HH:mm")</div>
+                    <span class="avatar avatar-sm" style="--hue:@Ui.AvatarHue(h.ActorName)" aria-hidden="true">@Ui.Initials(h.ActorName)</span>
+                    <div class="audit-body">
+                        <div class="audit-who">
+                            @if (h.UserId is not null) { <a class="fw-semibold text-dark text-decoration-none" href="@Link(c => { c.Who = h.UserId; c.Before = null; })" title="Everything by this person">@h.ActorName</a> }
+                            else { <span class="fw-semibold text-dark">@h.ActorName</span> }
+                            @if (h.ActorIsSupport) { <span class="badge text-bg-info" title="A platform administrator, acting as this company's administrator">Platform support</span> }
+                            @if (g.CompanyName is not null) { <a class="chip text-decoration-none" href="@Link(c => { c.CompanyId = h.CompanyId ?? 0; c.Before = null; })"><i class="bi bi-building"></i>@g.CompanyName</a> }
+                            @if (h.IpAddress is not null) { <span class="small text-muted">from @h.IpAddress</span> }
+                        </div>
+                        @foreach (var line in g.Lines)
+                        {
+                            var e = line.Entry;
+                            var (icon, tone) = AuditDisplay.Look(e.Action);
+                            var isChange = e.Action is AuditAction.Created or AuditAction.Updated or AuditAction.Deleted;
+                            <div class="audit-line">
+                                <i class="bi @icon text-@tone"></i>
+                                <div>
+                                    @if (isChange)
+                                    {
+                                        <span>@AuditDisplay.Verb(e.Action) @AuditDisplay.TypeName(e.EntityType).ToLowerInvariant()</span>
+                                        @if (line.Subject is not null)
+                                        {
+                                            if (line.CanFilterRecord) { <a class="fw-semibold" href="@Link(c => { c.Area = e.EntityType; c.Record = e.EntityId; c.Before = null; })" title="History of this record">@line.Subject</a> }
+                                            else { <span class="fw-semibold">@line.Subject</span> }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="@(e.Action is AuditAction.SignInFailed or AuditAction.LockedOut ? "text-danger-emphasis" : "")">@e.Label</span>
+                                    }
+                                </div>
+                            </div>
+                            if (line.Changes.Count > 0)
+                            {
+                                var shown = line.Changes.Take(Visible).ToList();
+                                var rest = line.Changes.Skip(Visible).ToList();
+                                <dl class="audit-changes">
+                                    @foreach (var c in shown) { @Change(e.Action, c) }
+                                </dl>
+                                if (rest.Count > 0)
+                                {
+                                    <details class="audit-more">
+                                        <summary>@rest.Count more field@(rest.Count == 1 ? "" : "s")</summary>
+                                        <dl class="audit-changes">@foreach (var c in rest) { @Change(e.Action, c) }</dl>
+                                    </details>
+                                }
+                            }
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    @if (Model.OlderThan is not null)
+    {
+        <div class="text-center my-3"><a class="btn btn-light border" href="@Link(c => c.Before = Model.OlderThan)">Older entries <i class="bi bi-arrow-down"></i></a></div>
+    }
+    else if (q.Before is not null)
+    {
+        <div class="text-center text-muted small my-3">That's everything.</div>
+    }
+}
+
+@functions {
+    private Microsoft.AspNetCore.Html.IHtmlContent Change(AuditAction action, (string Field, string? Old, string? New) c)
+    {
+        var enc = System.Text.Encodings.Web.HtmlEncoder.Default;
+        string V(string? v) => v is null ? "<span class=\"text-muted\">—</span>" : enc.Encode(v);
+        var value = action switch
+        {
+            AuditAction.Created => V(c.New),
+            AuditAction.Deleted => $"<span class=\"old\">{V(c.Old)}</span>",
+            _ => $"<span class=\"old\">{V(c.Old)}</span><span class=\"arrow\">→</span>{V(c.New)}"
+        };
+        return new Microsoft.AspNetCore.Html.HtmlString($"<dt>{enc.Encode(c.Field)}</dt><dd>{value}</dd>");
+    }
+}

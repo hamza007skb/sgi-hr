@@ -1,0 +1,112 @@
+@model List<Hrms.Web.Controllers.ProvidentFundController.WithdrawalLine>
+@{
+    ViewData["Title"] = "Provident fund withdrawals";
+    var members = (List<(Employee Employee, decimal Balance)>)ViewBag.Members;
+    int? employeeId = ViewBag.EmployeeId;
+    DateOnly? from = ViewBag.From, to = ViewBag.To;
+    var manage = Access.Can(Permissions.ProvidentFundManage);
+    var chosen = members.FirstOrDefault(m => m.Employee.Id == employeeId);
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Cash withdrawals</h1><p>Money an employee takes out of their provident fund. Each withdrawal shows on their ledger under Cash Withdrawal and comes off the balance.</p></div>
+</div>
+
+@if (manage)
+{
+    <form asp-action="Withdrawals" method="post" class="card mb-3" style="max-width:980px">
+        <div class="card-header"><i class="bi bi-cash-coin"></i> Record a withdrawal</div>
+        <div class="card-body row g-3 align-items-start">
+            <div class="col-md-5"><label class="form-label req" for="employeeId">Employee</label>
+                <select id="employeeId" name="employeeId" class="form-select" required>
+                    <option value="">— Choose —</option>
+                    @foreach (var m in members)
+                    {
+                        <option value="@m.Employee.Id" data-balance="@m.Balance.ToString(System.Globalization.CultureInfo.InvariantCulture)" selected="@(m.Employee.Id == employeeId)">@m.Employee.EmployeeCode · @m.Employee.FullName</option>
+                    }
+                </select>
+                <div class="form-text" id="balance-now">@(chosen.Employee is not null ? $"Balance now: {Ui.Money(chosen.Balance)}" : "Members of the fund only.")</div></div>
+            <div class="col-md-2"><label class="form-label req" for="date">Date</label><input id="date" name="date" type="date" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" required /></div>
+            <div class="col-md-2"><label class="form-label req" for="amount">Amount</label><input id="amount" name="amount" type="number" min="1" step="any" class="form-control" required />
+                <div class="form-text"><a href="#" id="take-all" hidden>Whole balance</a></div></div>
+            <div class="col-md-3"><label class="form-label" for="note">Note</label><input id="note" name="note" class="form-control" maxlength="300" placeholder="Reason, cheque no." /></div>
+            <div class="col-12 d-flex gap-2 align-items-center">
+                <button class="btn btn-primary text-nowrap"><i class="bi bi-check2 me-1"></i>Record withdrawal</button>
+                <span class="form-text m-0">It can't be more than the balance on that date. Provident fund loans are given under <a asp-controller="Loans" asp-action="Index">Loans</a>.</span>
+            </div>
+        </div>
+    </form>
+}
+
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-5"><label class="form-label" for="filterEmployee">Employee</label>
+            <select id="filterEmployee" name="employeeId" class="form-select">
+                <option value="">Everyone</option>
+                @foreach (var m in members) { <option value="@m.Employee.Id" selected="@(m.Employee.Id == employeeId)">@m.Employee.EmployeeCode · @m.Employee.FullName</option> }
+            </select></div>
+        <div class="col-md-3"><label class="form-label" for="from">From</label><input id="from" name="from" type="date" class="form-control" value="@from?.ToString("yyyy-MM-dd")" /></div>
+        <div class="col-md-2"><label class="form-label" for="to">To</label><input id="to" name="to" type="date" class="form-control" value="@to?.ToString("yyyy-MM-dd")" /></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-light border">Show</button></div>
+    </div>
+</form>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Date</th><th>Employee</th><th class="text-end">Amount</th><th>Note</th><th>Recorded</th>@if (manage) { <th></th> }</tr></thead>
+            <tbody>
+            @foreach (var line in Model)
+            {
+                var x = line.Entry;
+                var e = line.Employee;
+                <tr>
+                    <td class="text-nowrap">@Ui.Date(x.Date)</td>
+                    <td><a asp-action="Ledger" asp-route-id="@e.Id" class="person-name text-decoration-none">@e.FullName</a><div class="person-sub">@e.EmployeeCode</div></td>
+                    <td class="text-end fw-semibold">@Ui.Money(x.Withdrawal)</td>
+                    <td class="small">@x.Note</td>
+                    <td class="small text-muted">@(x.Kind == ProvidentFundEntryKind.History ? "Imported history" : x.RecordedBy)</td>
+                    @if (manage)
+                    {
+                        <td class="text-end">
+                            @if (x.Kind == ProvidentFundEntryKind.Withdrawal)
+                            {
+                                <form asp-action="DeleteEntry" asp-route-id="@x.Id" method="post" class="d-inline" data-confirm="Remove the withdrawal of @Ui.Money(x.Withdrawal) by @e.FirstName on @Ui.Date(x.Date)?">
+                                    <input type="hidden" name="employeeId" value="@e.Id" /><input type="hidden" name="toWithdrawals" value="true" />
+                                    <button class="btn btn-sm btn-link text-danger p-0" title="Remove"><i class="bi bi-x-lg"></i></button>
+                                </form>
+                            }
+                        </td>
+                    }
+                </tr>
+            }
+            </tbody>
+            @if (Model.Count > 1)
+            {
+                <tfoot><tr class="fw-semibold"><td colspan="2">Total · @Model.Count withdrawals</td><td class="text-end">@Ui.Money(Model.Sum(l => l.Entry.Withdrawal))</td><td colspan="@(manage ? 3 : 2)"></td></tr></tfoot>
+            }
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-cash-coin"></i>No withdrawals@(employeeId is not null || from is not null || to is not null ? " match" : " yet").</div> }
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    // The chosen member's balance, and a link to take all of it.
+    const select = document.getElementById('employeeId');
+    if (!select) return;
+    const note = document.getElementById('balance-now'), all = document.getElementById('take-all'), amount = document.getElementById('amount');
+    const money = n => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const show = () => {
+        const balance = parseFloat(select.selectedOptions[0]?.dataset.balance);
+        note.textContent = isNaN(balance) ? 'Members of the fund only.' : `Balance now: ${money(balance)}`;
+        all.hidden = !(balance > 0);
+        all.dataset.balance = balance;
+    };
+    select.addEventListener('change', show);
+    all.addEventListener('click', e => { e.preventDefault(); amount.value = all.dataset.balance; amount.focus(); });
+    show();
+})();
+</script>
+}

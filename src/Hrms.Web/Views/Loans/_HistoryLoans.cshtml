@@ -1,0 +1,42 @@
+@model List<Hrms.Web.Services.Payroll.HistoryLoan>
+@* PF loans in imported history still owed, with no instalment plan: payroll isn't recovering them yet. *@
+@if (Model.Count > 0)
+{
+    var manage = Access.Can(Permissions.LoansManage);
+    <div class="card mb-3 border-warning" id="history-loans">
+        <div class="card-header bg-warning-subtle"><i class="bi bi-exclamation-triangle"></i> Provident fund loans from the imported history need an instalment plan (@Model.Count)</div>
+        <div class="card-body small text-muted pb-0">The old ledger shows these loans still owed. Set up how much to recover each month and payroll deducts it from then on. The ledger already took the money out of the fund, so the plan only brings it back.</div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead><tr><th>Employee</th><th>Loan on</th><th class="text-end">Lent</th><th class="text-end">Repaid</th><th class="text-end">Still owed</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var h in Model)
+                {
+                    <tr>
+                        <td><span class="person-name">@h.Employee.FullName</span><div class="person-sub">@h.Employee.EmployeeCode</div></td>
+                        <td>@Ui.Date(h.Entry.Date)</td>
+                        <td class="text-end">@Ui.Money(h.Lent)</td>
+                        <td class="text-end">@Ui.Money(h.Repaid)</td>
+                        <td class="text-end fw-semibold">@Ui.Money(h.Outstanding)</td>
+                        <td class="text-end">
+                            @if (manage)
+                            {
+                                <div class="d-flex gap-1 justify-content-end flex-wrap">
+                                    @if (h.Unlinked is { } loan)
+                                    {
+                                        <form asp-controller="Loans" asp-action="LinkHistory" asp-route-id="@loan.Id" method="post"
+                                              data-confirm="Tie the @loan.LoanType?.Name of @Ui.Money(loan.Amount) already recorded for @h.Employee.FirstName to this loan in the history? The PF ledger then counts it once.">
+                                            <input type="hidden" name="providentFundEntryId" value="@h.Entry.Id" />
+                                            <button class="btn btn-sm btn-light border" title="A loan for this was already recorded here by hand">Use loan of @Ui.Money(loan.Amount)</button></form>
+                                    }
+                                    <a class="btn btn-sm btn-primary" asp-controller="Loans" asp-action="Index" asp-route-fromHistory="@h.Entry.Id" asp-fragment="new-loan">Set up instalments</a>
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

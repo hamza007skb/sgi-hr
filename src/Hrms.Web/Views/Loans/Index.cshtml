@@ -1,0 +1,144 @@
+@model List<Loan>
+@{
+    ViewData["Title"] = "Loans & advances";
+    var status = ViewBag.Status as LoanStatus?;
+    string? search = ViewBag.Search;
+    int total = ViewBag.Total;
+    string currency = ViewBag.Currency;
+    var loanTypes = (List<LoanType>)ViewBag.LoanTypes;
+    var historyLoans = (List<Hrms.Web.Services.Payroll.HistoryLoan>)ViewBag.HistoryLoans;
+    // "Set up instalments" for a loan from the imported PF history: the form comes filled in for it.
+    var fromHistory = ViewBag.FromHistory as Hrms.Web.Services.Payroll.HistoryLoan;
+    var pfType = loanTypes.FirstOrDefault(t => t.FromProvidentFund);
+    var thisMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+    string Limits(LoanType t) => string.Join(" · ", new[] {
+        t.MaxAmount is { } max ? $"up to {max:N0}" : null,
+        t.MaxInstallments is { } n ? $"within {n} instalments" : null,
+        t.MinServiceMonths is { } m ? $"after {m} months of service" : null }.Where(x => x is not null));
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Loans &amp; advances</h1><p>Recovered automatically from payroll, one instalment a month, when the payroll is approved. Open a loan to see its instalments or change it.</p></div>
+    <div class="btn-group">
+        <a class="btn @(status is null ? "btn-primary" : "btn-light border")" asp-action="Index" asp-route-search="@search">Active</a>
+        <a class="btn @(status == LoanStatus.Closed ? "btn-primary" : "btn-light border")" asp-action="Index" asp-route-status="@LoanStatus.Closed" asp-route-search="@search">Closed</a>
+        <a class="btn @(status == LoanStatus.Cancelled ? "btn-primary" : "btn-light border")" asp-action="Index" asp-route-status="@LoanStatus.Cancelled" asp-route-search="@search">Cancelled</a>
+    </div>
+</div>
+<partial name="_HistoryLoans" model="historyLoans" />
+<div class="row g-3">
+    <div class="col-xl-8">
+        <form method="get" asp-action="Index" class="d-flex gap-2 mb-3 flex-wrap align-items-center" role="search">
+            @if (status is not null) { <input type="hidden" name="status" value="@status" /> }
+            <div class="input-group" style="max-width:380px"><span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                <input name="search" value="@search" class="form-control" placeholder="Search name, code or department" aria-label="Search loans by employee" autocomplete="off" /></div>
+            <button class="btn btn-primary">Search</button>
+            @if (!string.IsNullOrEmpty(search))
+            {
+                <a class="btn btn-light border" asp-action="Index" asp-route-status="@status">Clear</a>
+                <span class="text-muted small">@Model.Count of @total loan(s)</span>
+            }
+        </form>
+        <div class="card">
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Employee</th><th>Type</th><th class="text-end">Amount</th><th class="text-end">Instalment</th><th>From</th><th>Recovered</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var l in Model)
+                    {
+                        var pct = l.Amount == 0 ? 0 : (int)(100 * l.RecoveredAmount / l.Amount);
+                        <tr class="row-link" data-href="@Url.Action("Details", new { id = l.Id })" title="Open the instalments">
+                            <td><a asp-controller="Employees" asp-action="Details" asp-route-id="@l.EmployeeId" class="person-name text-decoration-none">@l.Employee?.FullName</a><div class="person-sub">@l.Reason</div></td>
+                            <td><a asp-action="Details" asp-route-id="@l.Id">@l.LoanType?.Name</a></td>
+                            <td class="text-end">@Ui.Money(l.Amount)</td>
+                            <td class="text-end">@Ui.Money(l.InstallmentAmount)</td>
+                            <td>@l.StartMonth.ToString("MMM yyyy")</td>
+                            <td style="min-width:150px"><div class="d-flex justify-content-between small"><span>@Ui.Money(l.RecoveredAmount)</span><span class="text-muted">@Ui.Money(l.Balance) left</span></div>
+                                <div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:@pct%"></div></div>
+                                <div class="person-sub">@l.Repayments.Count instalment(s)</div></td>
+                            <td class="text-end">
+                                @if (l.Status == LoanStatus.Active)
+                                {
+                                    @if (Access.Can(Permissions.LoansManage))
+                                    {
+                                        <div class="d-flex gap-1 justify-content-end">
+                                            <a class="btn btn-sm btn-light border" asp-action="Details" asp-route-id="@l.Id" asp-route-settle="1">Settle</a>
+                                            @if (l.Repayments.Count == 0)
+                                            {
+                                                <form asp-action="Close" asp-route-id="@l.Id" method="post" data-confirm="Cancel this loan? Use this only for a loan given by mistake or never paid out.">
+                                                    <button class="btn btn-sm btn-light border">Cancel</button></form>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                else { <span class="badge text-bg-secondary">@l.Status</span> }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Count == 0 && !string.IsNullOrEmpty(search)) { <div class="empty"><i class="bi bi-search"></i>No loans match “@search”.</div> }
+                else if (Model.Count == 0) { <div class="empty"><i class="bi bi-bank"></i>None.</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <form asp-action="Create" method="post" class="card @(fromHistory is null ? "" : "border-primary")" id="new-loan">
+            @if (fromHistory is { } h)
+            {
+                <div class="card-header bg-primary-subtle justify-content-between"><span><i class="bi bi-calendar-check"></i> Instalment plan for @h.Employee.FirstName's PF loan</span><a class="small" asp-action="Index">Cancel</a></div>
+                <input type="hidden" name="providentFundEntryId" value="@h.Entry.Id" />
+                <input type="hidden" name="disbursedOn" value="@h.Entry.Date.ToString("yyyy-MM-dd")" />
+                <div class="card-body small border-bottom">Loan of <strong>@Ui.Money(h.Entry.Loan)</strong> on <strong>@Ui.Date(h.Entry.Date)</strong> in the imported ledger@(h.Repaid > 0 ? $", {Ui.Money(h.Repaid)} repaid there" : ""). Recover what is still owed; the type's limits don't apply to a loan given before HRMS.</div>
+            }
+            else
+            {
+                <div class="card-header"><i class="bi bi-plus-lg"></i> New loan or advance</div>
+            }
+            <div class="card-body row g-2">
+                <div class="col-12"><label class="form-label req" for="employeeId">Employee</label><select id="employeeId" name="employeeId" class="form-select" asp-items="ViewBag.Employees" required data-searchable="Type a name or code…"><option value="">— Select —</option></select></div>
+                <div class="col-12"><label class="form-label req" for="loanTypeId">Type</label>
+                    <select id="loanTypeId" name="loanTypeId" class="form-select" required>
+                        @foreach (var t in fromHistory is null ? loanTypes : loanTypes.Where(t => t.FromProvidentFund).ToList())
+                        {
+                            <option value="@t.Id" data-limits="@(fromHistory is null ? Limits(t) : "")" selected="@(fromHistory is not null && t == pfType)">@t.Name</option>
+                        }
+                    </select>
+                    <div class="form-text" id="loanLimits"></div>
+                    @if (loanTypes.Count == 0) { <div class="form-text text-danger">No loan types are set up. Add them under Loan types.</div> }
+                    else if (fromHistory is not null && pfType is null) { <div class="form-text text-danger">No active loan type is lent from the provident fund. Tick "From the provident fund" on one under Loan types.</div> }</div>
+                <div class="col-6"><label class="form-label req" for="amount">Amount (@currency)</label><input id="amount" name="amount" type="number" min="1" step="1" class="form-control" required value="@(fromHistory?.Outstanding.ToString("0"))" /></div>
+                <div class="col-6"><label class="form-label req" for="installmentAmount">Monthly instalment</label><input id="installmentAmount" name="installmentAmount" type="number" min="1" step="1" class="form-control" required @(fromHistory is null ? "" : "autofocus") /></div>
+                @if (fromHistory is null)
+                {
+                    <div class="col-12"><label class="form-label" for="disbursedOn">Paid out on</label><input id="disbursedOn" name="disbursedOn" type="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" /></div>
+                }
+                <div class="col-12"><label class="form-label req" for="startMonth">First deduction month</label><input id="startMonth" name="startMonth" type="date" value="@thisMonth.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                <div class="col-12"><label class="form-label req" for="reason">Reason</label><input id="reason" name="reason" class="form-control" required maxlength="300"
+                    value="@(fromHistory is { } r ? $"PF loan of {r.Entry.Loan:N0} on {r.Entry.Date:dd/MM/yyyy} (imported history)" : null)" /></div>
+                <div class="col-12" id="instalmentCount" hidden><div class="form-text"></div></div>
+                <div class="col-12 d-grid"><button class="btn btn-primary">@(fromHistory is null ? "Record" : "Save instalment plan")</button></div>
+                <div class="col-12 form-text">@(fromHistory is null ? "Pay out the loan itself outside payroll. " : "")If net pay can't cover an instalment, payroll takes what it can and warns.</div>
+            </div>
+        </form>
+    </div>
+</div>
+@section Scripts {
+    <script>
+        (() => {
+            const type = document.getElementById("loanTypeId"), out = document.getElementById("loanLimits");
+            const fromHistory = @(fromHistory is null ? "false" : "true");
+            const show = () => { const limits = type.selectedOptions[0]?.dataset.limits; out.textContent = fromHistory ? "" : limits ? "Limits: " + limits + "." : "No limits for this type."; };
+            type.addEventListener("change", show); show();
+
+            // How many months the plan takes, as the instalment is typed.
+            const amount = document.getElementById("amount"), instalment = document.getElementById("installmentAmount"), count = document.getElementById("instalmentCount");
+            const months = () => {
+                const a = +amount.value, i = +instalment.value;
+                count.hidden = !(a > 0 && i > 0 && i <= a);
+                if (!count.hidden) { const n = Math.ceil(a / i); count.firstElementChild.textContent = `${n} monthly instalment${n === 1 ? "" : "s"}.`; }
+            };
+            amount.addEventListener("input", months); instalment.addEventListener("input", months); months();
+        })();
+    </script>
+}

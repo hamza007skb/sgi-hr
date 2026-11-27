@@ -1,0 +1,141 @@
+@model Employee
+@using Hrms.Core.Payroll
+@using Hrms.Web.Controllers
+@{
+    ViewData["Title"] = $"{Model.FullName} · salary";
+    var history = (List<EmployeeSalary>)ViewBag.History;
+    var fixedComponents = (List<PayComponent>)ViewBag.FixedComponents;
+    var company = (Company)ViewBag.Company;
+    var grades = (List<SalariesController.GradeOption>)ViewBag.Grades;
+    var latest = history.FirstOrDefault();
+    var preview = ViewBag.Preview as PayResult;
+    var previewError = ViewBag.PreviewError as string;
+    var basis = latest?.Basis ?? company.SalarySystem;
+    var offerScale = company.SalarySystem == SalarySystem.PayScale || basis == SalarySystem.PayScale;
+    var gradeId = latest?.Basis == SalarySystem.PayScale ? latest.GradeId : Model.GradeId;
+    var gradeMismatch = latest is { Basis: SalarySystem.PayScale } && Model.GradeId is not null && latest.GradeId != Model.GradeId;
+    var json = System.Text.Json.JsonSerializer.Serialize(grades, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div class="person">@Html.Avatar(Model)<div><h1 class="h4 m-0">@Model.FullName</h1><p class="m-0">@Model.EmployeeCode · @Model.Designation?.Title · grade @(Model.Grade?.Name ?? "none")@(PayScale.Of(Model.Grade) is { } sc ? $" ({sc})" : Model.Grade?.MinSalary is not null ? $" ({Ui.Money(Model.Grade.MinSalary)}–{Ui.Money(Model.Grade.MaxSalary)})" : "")</p></div></div>
+    <a class="btn btn-light border" asp-controller="Employees" asp-action="Details" asp-route-id="@Model.Id"><i class="bi bi-person me-1"></i>Profile</a>
+</div>
+@if (gradeMismatch)
+{
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-1"></i>The employee's grade is now <strong>@Model.Grade?.Name</strong>, but their pay is still on <strong>@latest!.Grade?.Name</strong>. Add a revision on the new grade to pay them on it.</div>
+}
+<div class="row g-3">
+    <div class="col-xl-5">
+        <form asp-action="Revise" asp-route-id="@Model.Id" method="post" class="card" id="reviseForm" data-salary data-grades="@json" data-stage="@latest?.Stage" data-current-basic="@(latest?.Basis == SalarySystem.PayScale ? latest.GrossSalary.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "")">
+            <div class="card-header"><i class="bi bi-pencil-square"></i> @(latest is null ? "Set salary" : "Revise salary")</div>
+            <div class="card-body row g-3">
+                <div class="col-sm-6"><label class="form-label req" for="effectiveFrom">Effective from</label><input id="effectiveFrom" name="effectiveFrom" type="date" class="form-control" required value="@(latest is null ? Model.DateOfJoining.ToString("yyyy-MM-dd") : new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(1).ToString("yyyy-MM-dd"))" /></div>
+                @if (offerScale)
+                {
+                    <div class="col-sm-6"><span class="form-label d-block">Paid on</span>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="basis" id="basis-scale" value="PayScale" data-role="basis" checked="@(basis == SalarySystem.PayScale)" />
+                            <label class="btn btn-outline-primary btn-sm" for="basis-scale">Pay scale</label>
+                            <input type="radio" class="btn-check" name="basis" id="basis-lump" value="Individual" data-role="basis" checked="@(basis == SalarySystem.Individual)" />
+                            <label class="btn btn-outline-primary btn-sm" for="basis-lump">Lump sum</label>
+                        </div></div>
+                }
+                else
+                {
+                    <input type="hidden" name="basis" value="Individual" data-role="basis" />
+                }
+                <div class="col-12 row g-3 m-0 p-0" data-show="PayScale">
+                    <div class="col-sm-6"><label class="form-label req" for="gradeId">Grade (pay scale)</label>
+                        <select id="gradeId" name="gradeId" class="form-select" data-role="grade"><option value="">— Choose —</option>
+                            @foreach (var g in grades) { <option value="@g.Id" selected="@(g.Id == gradeId)">@g.Name@(g.Increment is not null ? $" ({g.Minimum:#,0} – {g.Increment:#,0} – {g.Maximum:#,0})" : " (no scale)")</option> }
+                        </select></div>
+                    <div class="col-sm-6"><label class="form-label req" for="stage">Stage</label><select id="stage" name="stage" class="form-select" data-role="stage"></select></div>
+                    <div class="col-12 form-text mt-1" data-role="hint"></div>
+                </div>
+                <div class="col-sm-6" data-show="Individual"><label class="form-label req" for="grossSalary">Monthly gross (@company.CurrencyCode)</label><input id="grossSalary" name="grossSalary" type="number" step="1" min="0" class="form-control" value="@(latest?.Basis == SalarySystem.Individual ? latest.GrossSalary.ToString("0.##") : "")" /></div>
+                @if (fixedComponents.Count > 0)
+                {
+                    <div class="col-12"><div class="small fw-semibold mb-1">This employee's own amounts</div><div class="form-text mt-0 mb-2">Leave blank to use the component's standard amount or rule. A figure typed here replaces it.</div></div>
+                    @foreach (var c in fixedComponents)
+                    {
+                        var own = latest?.Lines.FirstOrDefault(l => l.PayComponentId == c.Id)?.Amount;
+                        var standard = c.Calculation switch { ComponentCalculation.Fixed => Ui.Money(c.DefaultAmount), ComponentCalculation.IncomeTax => "by tax table", _ => "by rule" };
+                        <div class="col-6"><label class="form-label small" for="fx-@c.Id">@c.Name <span class="text-muted">(@c.Kind.Humanize().ToLowerInvariant())</span></label>
+                            <input id="fx-@c.Id" name="fixedAmounts[@c.Id]" type="number" step="0.01" min="0" class="form-control form-control-sm fixed" value="@(own?.ToString("0.##"))"
+                                   data-component="@c.Id" data-default="@standard" placeholder="@standard" /></div>
+                    }
+                }
+                <div class="col-12"><label class="form-label" for="notes">Note</label><input id="notes" name="notes" class="form-control" placeholder="e.g. Annual increment, promotion to BPS-17" maxlength="300" /></div>
+            </div>
+            <div class="card-body border-top d-flex gap-2 align-items-center"><button class="btn btn-primary">Save revision</button><span class="small text-muted">Past payslips are never changed.</span></div>
+        </form>
+    </div>
+    <div class="col-xl-7">
+        <div class="card mb-3">
+            <div class="card-header justify-content-between"><span><i class="bi bi-receipt"></i> What a full month comes to</span><span class="small text-muted" id="previewNote">@(latest is null ? "Enter the salary" : "Current salary")</span></div>
+            <div class="card-body" id="preview">
+                @if (previewError is not null) { <div class="alert alert-danger mb-0">@previewError</div> }
+                else if (preview is not null) { <partial name="_Preview" model="preview" /> }
+                else { <div class="empty">Enter the salary to see the breakdown.</div> }
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><i class="bi bi-clock-history"></i> Salary history</div>
+            <div class="table-responsive">
+                <table class="table mb-0">
+                    <thead><tr><th>Effective</th><th>Paid on</th><th class="text-end">Gross / basic</th><th class="text-end">Change</th><th>Fixed amounts</th><th>Note</th><th></th></tr></thead>
+                    <tbody>
+                    @for (var i = 0; i < history.Count; i++)
+                    {
+                        var s = history[i];
+                        var prev = i + 1 < history.Count ? history[i + 1] : null;
+                        var change = prev is null || prev.GrossSalary == 0 ? (decimal?)null : (s.GrossSalary - prev.GrossSalary) / prev.GrossSalary * 100;
+                        <tr>
+                            <td class="text-nowrap">@Ui.Date(s.EffectiveFrom)@if (s.EffectiveFrom > DateOnly.FromDateTime(DateTime.Today)) { <span class="badge text-bg-info ms-1">Upcoming</span> }</td>
+                            <td class="small">@if (s.Basis == SalarySystem.PayScale) { <span>@s.Grade?.Name, stage @s.Stage</span> } else { <span class="text-muted">@(offerScale ? "Lump sum" : "Agreed gross")</span> }</td>
+                            <td class="text-end fw-semibold">@Ui.Money(s.GrossSalary)</td>
+                            <td class="text-end @(change > 0 ? "text-success" : change < 0 ? "text-danger" : "")">@(change is null ? "—" : $"{change:+0.#;-0.#;0}%")</td>
+                            <td class="small">@string.Join(", ", s.Lines.Select(l => $"{l.PayComponent?.Name} {Ui.Money(l.Amount)}"))</td>
+                            <td class="small text-muted">@s.Notes<div>@s.RecordedBy</div></td>
+                            <td class="text-end"><form asp-action="DeleteRevision" asp-route-id="@s.Id" method="post" data-confirm="Delete this revision?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (history.Count == 0) { <div class="empty">No salary set yet.</div> }
+            </div>
+        </div>
+    </div>
+</div>
+@section Scripts {
+    <script src="~/js/salary.js" asp-append-version="true"></script>
+    <script>
+        (() => {
+            const form = document.getElementById("reviseForm"), box = document.getElementById("preview"), note = document.getElementById("previewNote");
+            const fmt = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+            const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+            let timer;
+            const refresh = () => {
+                clearTimeout(timer);
+                timer = setTimeout(async () => {
+                    const data = new FormData(form);
+                    if (data.get("basis") !== "PayScale" && !data.get("grossSalary")) return;
+                    if (data.get("basis") === "PayScale" && !data.get("stage")) return;
+                    const res = await fetch("@Url.Action("Preview", new { id = Model.Id })", { method: "POST", body: data });
+                    const r = await res.json();
+                    if (!res.ok) { box.innerHTML = `<div class="alert alert-danger mb-0">${esc(r.error)}</div>`; return; }
+                    note.textContent = "Preview of what you've entered";
+                    const rows = kind => r.lines.filter(l => l.kind === kind).map(l => `<tr><td>${esc(l.name)}</td><td class="text-end">${fmt(l.amount)}</td></tr>`).join("") || `<tr><td colspan="2" class="text-muted">None</td></tr>`;
+                    box.innerHTML = `<div class="row g-3"><div class="col-md-6"><table class="table table-sm mb-0"><thead><tr><th>Earnings</th><th></th></tr></thead><tbody>${rows("Earning")}</tbody><tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">${fmt(r.totalEarnings)}</td></tr></tfoot></table></div>
+                        <div class="col-md-6"><table class="table table-sm mb-0"><thead><tr><th>Deductions</th><th></th></tr></thead><tbody>${rows("Deduction")}</tbody><tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">${fmt(r.totalDeductions)}</td></tr></tfoot></table></div></div>
+                        <div class="d-flex justify-content-between mt-3 p-3 rounded" style="background:var(--brand-50)"><span>Net pay</span><strong class="fs-5">${fmt(r.netPay)}</strong></div>
+                        ${r.employerContributions > 0 ? `<div class="small text-muted mt-2">Employer contributions: ${fmt(r.employerContributions)}</div>` : ""}
+                        ${r.warnings.map(w => `<div class="small text-warning-emphasis mt-1">${esc(w)}</div>`).join("")}`;
+                }, 300);
+            };
+            form.addEventListener("input", refresh);
+            form.addEventListener("change", refresh);
+        })();
+    </script>
+}

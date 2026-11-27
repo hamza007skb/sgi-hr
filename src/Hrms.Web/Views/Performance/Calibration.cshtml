@@ -1,0 +1,137 @@
+@model List<Appraisal>
+@{
+    var cycle = (AppraisalCycle)ViewBag.Cycle;
+    ViewData["Title"] = $"Calibration · {cycle.Name}";
+    var scale = (List<RatingLevel>)ViewBag.Scale;
+    bool canApprove = ViewBag.CanApprove;
+    int inProgress = ViewBag.InProgress;
+    var withHr = Model.Where(a => a.Stage == AppraisalStage.HrReview).ToList();
+    var rated = Model.Where(a => a.FinalRating is not null).ToList();
+    var total = rated.Count;
+    string Pct(int n) => total == 0 ? "0" : (100.0 * n / total).ToString("0");
+    // 9-box: performance across, potential up.
+    var boxes = new (Potential Perf, Potential Pot, string Name, string Hint, string Tint)[]
+    {
+        (Potential.Low, Potential.High, "Rough diamond", "High potential not yet showing: coach and stretch", "#fef3c7"),
+        (Potential.Medium, Potential.High, "Emerging star", "Develop for bigger roles", "#dcfce7"),
+        (Potential.High, Potential.High, "Future leader", "Succession and retention priority", "#bbf7d0"),
+        (Potential.Low, Potential.Medium, "Inconsistent", "Find what's in the way", "#fee2e2"),
+        (Potential.Medium, Potential.Medium, "Core player", "The dependable backbone", "#f1f5f9"),
+        (Potential.High, Potential.Medium, "High performer", "Recognise; widen experience", "#dcfce7"),
+        (Potential.Low, Potential.Low, "Talent risk", "Improvement plan or a better fit", "#fecaca"),
+        (Potential.Medium, Potential.Low, "Solid professional", "Keep engaged in the role", "#f1f5f9"),
+        (Potential.High, Potential.Low, "Trusted expert", "Reward; use as a mentor", "#e0e7ff"),
+    };
+}
+<partial name="_Tabs" />
+<a class="back-link" asp-action="Cycle" asp-route-id="@cycle.Id"><i class="bi bi-arrow-left"></i> @cycle.Name</a>
+<div class="page-head">
+    <div><h1>Calibration</h1><p>Compare ratings across teams before results are released. Change a rating only with a reason; the guideline is a reference, not a quota.</p></div>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+        <form method="get" class="d-flex gap-2"><select name="departmentId" asp-items="ViewBag.Departments" class="form-select" onchange="this.form.submit()"><option value="">All departments</option></select></form>
+        @if (canApprove && withHr.Count > 0 && cycle.Status == CycleStatus.Open)
+        {
+            <form asp-action="Release" asp-route-id="@cycle.Id" method="post" data-confirm="Release @withHr.Count result(s)? Employees will see their final rating and comments.">
+                @foreach (var a in withHr) { <input type="hidden" name="ids" value="@a.Id" /> }
+                <button class="btn btn-success"><i class="bi bi-send-check me-1"></i>Release @withHr.Count result(s)</button>
+            </form>
+        }
+    </div>
+</div>
+@if (inProgress > 0)
+{
+    <div class="alert alert-warning small"><i class="bi bi-hourglass-split me-1"></i>@inProgress review(s) haven't reached HR yet, so the picture below isn't complete.</div>
+}
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-bar-chart"></i> Rating spread (@total)</div>
+            <div class="card-body">
+                @foreach (var l in scale)
+                {
+                    var managerN = rated.Count(a => a.ManagerRating == l.Value);
+                    var finalN = rated.Count(a => a.FinalRating == l.Value);
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between small mb-1"><span>@PerfUi.Rating(l.Value, scale)</span><span><strong>@finalN</strong> · @Pct(finalN)% @if (l.GuidelinePercent is { } g) { <span class="text-muted">(guideline @g.ToString("0.#")%)</span> }</span></div>
+                        <div class="dist-track">
+                            <div class="dist-final" style="width:@Pct(finalN)%;background:@l.Color"></div>
+                            @if (l.GuidelinePercent is { } gp) { <div class="dist-guide" style="left:@gp.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%" title="Guideline @gp.ToString("0.#")%"></div> }
+                        </div>
+                        @if (managerN != finalN) { <div class="small text-muted mt-1">Managers gave @managerN</div> }
+                    </div>
+                }
+                <div class="small text-muted">Bars show final ratings; the dark tick marks the guideline share.</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-grid-3x3"></i> 9-box: performance × potential</div>
+            <div class="card-body">
+                <div class="ninebox-wrap">
+                    <div class="ninebox-y">Potential →</div>
+                    <div class="ninebox">
+                        @foreach (var b in boxes)
+                        {
+                            var people = rated.Where(a => a.Potential == b.Pot && Hrms.Core.Performance.AppraisalScoring.PerformanceBand(a.FinalRating!.Value) == b.Perf).ToList();
+                            <div class="nine-cell" style="background:@b.Tint" title="@b.Hint">
+                                <div class="nine-title">@b.Name <span class="badge text-bg-light">@people.Count</span></div>
+                                <div class="nine-names">@string.Join(", ", people.Take(6).Select(p => p.Employee!.FullName))@(people.Count > 6 ? $" +{people.Count - 6}" : "")</div>
+                            </div>
+                        }
+                    </div>
+                    <div></div>
+                    <div class="ninebox-x"><span>Low (1–2)</span><span>Performance →</span><span>High (4–5)</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><i class="bi bi-sliders"></i> Reviews</div>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Employee</th><th class="text-end">Goals</th><th class="text-end">Comp.</th><th class="text-end">Score</th><th>Manager</th><th>Potential</th><th style="min-width:420px">Final rating · increment · reason</th></tr></thead>
+            <tbody>
+            @foreach (var a in Model)
+            {
+                var e = a.Employee!;
+                <tr>
+                    <td><a class="person text-decoration-none" asp-controller="MyPerformance" asp-action="Appraisal" asp-route-id="@a.Id">@Html.Avatar(e, "avatar-sm")<div><div class="person-name">@e.FullName</div><div class="person-sub">@(e.Department?.Name ?? "—") · @(a.Reviewer?.FullName ?? "HR")</div></div></a></td>
+                    <td class="text-end">@PerfUi.Score(a.GoalsScore)</td>
+                    <td class="text-end">@PerfUi.Score(a.CompetenciesScore)</td>
+                    <td class="text-end fw-semibold">@PerfUi.Score(a.ManagerScore)</td>
+                    <td>@PerfUi.Rating(a.ManagerRating, scale)
+                        @if (a.RecommendPromotion) { <span class="chip ms-1" title="Promotion recommended"><i class="bi bi-arrow-up-circle text-success"></i></span> }
+                        @if (a.RecommendImprovementPlan) { <span class="chip ms-1" title="Improvement plan recommended"><i class="bi bi-life-preserver text-danger"></i></span> }</td>
+                    <td>@(a.Potential?.ToString() ?? "—")</td>
+                    <td>
+                        @if (a.Stage == AppraisalStage.HrReview && canApprove)
+                        {
+                            <form asp-action="Calibrate" method="post" class="d-flex flex-wrap gap-1 align-items-center">
+                                <input type="hidden" name="appraisalId" value="@a.Id" /><input type="hidden" name="departmentId" value="@ViewBag.DepartmentId" />
+                                <select name="finalRating" class="form-select form-select-sm" style="width:auto">
+                                    @foreach (var l in scale) { <option value="@l.Value" selected="@(a.FinalRating == l.Value)">@l.Value · @l.Name</option> }
+                                </select>
+                                <div class="input-group input-group-sm" style="width:100px"><input name="incrementPercent" value="@a.IncrementPercent?.ToString("0.##")" type="number" step="0.01" min="0" max="100" class="form-control" title="Increment %" /><span class="input-group-text">%</span></div>
+                                <input name="reason" value="@a.CalibrationReason" class="form-control form-control-sm flex-grow-1" style="min-width:140px" placeholder="Reason, if changed" maxlength="1000" />
+                                <button class="btn btn-sm btn-primary">Save</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span>@PerfUi.Rating(a.FinalRating, scale)</span>
+                            <span class="small ms-2">@(a.IncrementPercent is { } i ? $"{i:0.##}%" : "")</span>
+                            @if (a.CalibrationReason is not null) { <div class="small text-muted">Changed by @a.CalibratedBy: @a.CalibrationReason</div> }
+                            <span class="badge @PerfUi.StageBadge(a.Stage) ms-1">@PerfUi.StageLabel(a.Stage)</span>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-sliders"></i>No reviews have reached HR yet.</div> }
+    </div>
+</div>

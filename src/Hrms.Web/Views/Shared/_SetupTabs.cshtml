@@ -1,0 +1,20 @@
+@{
+    var current = ViewContext.RouteData.Values["controller"]?.ToString();
+    // Only the setup pages this user's roles allow.
+    var tabs = new List<(string Controller, string Label, string Icon, string[] Also)>();
+    if (Access.Can(Permissions.CompanyManage)) tabs.Add(("CompanySettings", "Company", "bi-building-gear", []));
+    if (Access.Can(Permissions.OrganizationView))
+        tabs.AddRange([("Branches", "Branches", "bi-geo-alt", []), ("Departments", "Departments", "bi-diagram-3", []), ("Designations", "Designations", "bi-award", []), ("Grades", "Grades", "bi-bar-chart-steps", [])]);
+    if (Access.Can(Permissions.TimeSetupView))
+        tabs.AddRange([("Shifts", "Shifts", "bi-clock", []), ("Holidays", "Holidays", "bi-calendar-heart", []), ("LeaveTypes", "Leave types", "bi-calendar2-range", []), ("Devices", "Devices", "bi-fingerprint", [])]);
+    if (Access.Can(Permissions.AccessView)) tabs.Add(("Users", "Users & access", "bi-shield-lock", ["AccessRoles"]));
+    if (Access.Can(Permissions.EmailManage)) tabs.Add(("Email", "Email", "bi-envelope", []));
+    if (Access.Can(Permissions.AuditView)) tabs.Add(("Audit", "Audit log", "bi-journal-text", []));
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    @foreach (var t in tabs)
+    {
+        var active = t.Controller == current || t.Also.Contains(current);
+        <li class="nav-item"><a class="nav-link text-nowrap @(active ? "active" : "")" asp-controller="@t.Controller" asp-action="Index"><i class="bi @t.Icon me-1"></i>@t.Label</a></li>
+    }
+</ul>

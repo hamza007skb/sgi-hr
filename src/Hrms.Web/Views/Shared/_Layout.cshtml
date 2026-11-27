@@ -1,0 +1,216 @@
+@using Microsoft.EntityFrameworkCore
+@inject Hrms.Web.Data.HrmsDbContext Db
+@inject Hrms.Web.Services.Time.ApprovalRules Approvals
+@inject Hrms.Web.Services.Performance.PerformanceService Performance
+@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
+    var action = ViewContext.RouteData.Values["action"]?.ToString();
+    var isPlatformUser = User.IsInRole(Roles.SuperAdmin);
+    var inCompany = User.CompanyId() is not null;
+    // Each menu entry shows only to people whose roles allow the page behind it.
+    var setupLinks = new List<(string Controller, string Label, string Icon, string[] Also)>();
+    if (Access.Can(Permissions.CompanyManage)) setupLinks.Add(("CompanySettings", "Company", "bi-building-gear", []));
+    if (Access.Can(Permissions.OrganizationView)) setupLinks.AddRange([("Branches", "Branches", "bi-geo-alt", []), ("Departments", "Departments", "bi-diagram-3", []),
+        ("Designations", "Designations", "bi-award", []), ("Grades", "Grades", "bi-bar-chart-steps", [])]);
+    if (Access.Can(Permissions.TimeSetupView)) setupLinks.AddRange([("Shifts", "Shifts & leave rules", "bi-clock", ["Holidays", "LeaveTypes"]), ("Devices", "Biometric devices", "bi-fingerprint", [])]);
+    if (Access.Can(Permissions.AccessView)) setupLinks.Add(("Users", "Users & access", "bi-shield-lock", ["AccessRoles"]));
+    if (Access.Can(Permissions.EmailManage)) setupLinks.Add(("Email", "Email", "bi-envelope", []));
+    if (Access.Can(Permissions.AuditView)) setupLinks.Add(("Audit", "Audit log", "bi-journal-text", []));
+    // Salaries & setup opens on the first of its pages this user may see.
+    var paySetup = Access.Can(Permissions.SalariesView) ? "Salaries" : Access.Can(Permissions.LoansView) ? "Loans" : Access.Can(Permissions.PaySetupView) ? "PayComponents" : null;
+    string Active(params string[] names) => names.Contains(controller, StringComparer.OrdinalIgnoreCase) ? "active" : "";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@(ViewData["Title"] is { } t ? $"{t} · " : "")HRMS</title>
+    <partial name="_Favicons" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/bootstrap-icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @* Before the page draws, so a hidden sidebar doesn't flash open on every navigation. *@
+    <script>try { if (localStorage.getItem("hrms.sidebar") === "hidden") document.documentElement.classList.add("sidebar-hidden"); } catch { }</script>
+    @await RenderSectionAsync("Head", required: false)
+</head>
+<body>
+<div class="app">
+    <aside class="sidebar" id="sidebar">
+        <a class="brand" asp-controller="Home" asp-action="Index">
+            <span class="brand-mark"><i class="bi bi-people-fill"></i></span>
+            <span class="brand-text">HRMS<small>@(User.CompanyName() ?? "Platform")</small></span>
+        </a>
+        <nav class="nav-groups">
+            @if (inCompany)
+            {
+                <a class="nav-item @Active("Home")" asp-controller="Home" asp-action="Index"><i class="bi bi-grid-1x2"></i> Dashboard</a>
+                @if (User.EmployeeId() is not null && Access.Can(Permissions.EmployeesView))
+                {
+                    @* Their Dashboard is the HR one; everyone else's already is this page. *@
+                    <a class="nav-item @(controller == "Me" && action == "Dashboard" ? "active" : "")" asp-controller="Me" asp-action="Dashboard"><i class="bi bi-person-badge"></i> My dashboard</a>
+                }
+
+                @if (Access.Can(Permissions.EmployeesView))
+                {
+                    <div class="nav-label">People</div>
+                    <a class="nav-item @Active("Employees")" asp-controller="Employees" asp-action="Index"><i class="bi bi-person-vcard"></i> Employees</a>
+                }
+
+                <div class="nav-label">Time</div>
+                @if (Access.Can(Permissions.AttendanceView))
+                {
+                    <a class="nav-item @Active("Attendance")" asp-controller="Attendance" asp-action="Index"><i class="bi bi-fingerprint"></i> Attendance</a>
+                }
+                @if (Access.Can(Permissions.LeaveView))
+                {
+                    <a class="nav-item @Active("Leave")" asp-controller="Leave" asp-action="Index"><i class="bi bi-calendar2-check"></i> Leave</a>
+                }
+                @if (await Approvals.IsApproverAsync(User))
+                {
+                    var waiting = await Approvals.PendingCountAsync(User);
+                    <a class="nav-item @Active("Approvals")" asp-controller="Approvals" asp-action="Index"><i class="bi bi-inbox"></i> Approvals @if (waiting > 0) { <em class="bg-danger border-danger text-white">@waiting</em> }</a>
+                }
+                @if (User.EmployeeId() is not null)
+                {
+                    <a class="nav-item @(controller == "Me" && action == "Attendance" ? "active" : "")" asp-controller="Me" asp-action="Attendance"><i class="bi bi-clock-history"></i> My attendance</a>
+                    <a class="nav-item @(controller == "Me" && action == "Leave" ? "active" : "")" asp-controller="Me" asp-action="Leave"><i class="bi bi-calendar-heart"></i> My leave</a>
+                }
+
+                <div class="nav-label">Pay</div>
+                @if (Access.Can(Permissions.PayrollView))
+                {
+                    <a class="nav-item @Active("Payroll", "LeaveEncashment", "Bonuses", "FinalSettlement")" asp-controller="Payroll" asp-action="Index"><i class="bi bi-cash-stack"></i> Payroll</a>
+                }
+                @if (paySetup is not null)
+                {
+                    <a class="nav-item @Active("Salaries", "SalaryChanges", "Loans", "LoanTypes", "PayComponents", "TaxTables", "ExpenseHeads")" asp-controller="@paySetup" asp-action="Index"><i class="bi bi-wallet2"></i> Salaries &amp; setup</a>
+                }
+                @if (Access.Can(Permissions.ProvidentFundView))
+                {
+                    <a class="nav-item @Active("ProvidentFund")" asp-controller="ProvidentFund" asp-action="Index"><i class="bi bi-safe2"></i> Provident fund</a>
+                }
+                @if (Access.Can(Permissions.ExpensesView))
+                {
+                    <a class="nav-item @Active("Expenses", "Imprests")" asp-controller="Expenses" asp-action="Index"><i class="bi bi-fuel-pump"></i> Expenses</a>
+                }
+                @if (User.EmployeeId() is not null)
+                {
+                    <a class="nav-item @(controller == "Me" && action is "Payslips" or "Payslip" ? "active" : "")" asp-controller="Me" asp-action="Payslips"><i class="bi bi-receipt"></i> My payslips</a>
+                    <a class="nav-item @(controller == "Me" && action == "ProvidentFund" ? "active" : "")" asp-controller="Me" asp-action="ProvidentFund"><i class="bi bi-safe2"></i> My provident fund</a>
+                    <a class="nav-item @(controller == "Me" && action == "Loans" ? "active" : "")" asp-controller="Me" asp-action="Loans"><i class="bi bi-wallet2"></i> My loans</a>
+                }
+
+                <div class="nav-label">Talent</div>
+                @if (Access.Can(Permissions.HiringView))
+                {
+                    <a class="nav-item @Active("Hiring")" asp-controller="Hiring" asp-action="Index"><i class="bi bi-briefcase"></i> Hiring</a>
+                }
+                @if (Access.Can(Permissions.PerformanceView))
+                {
+                    <a class="nav-item @Active("Performance", "PerformanceSetup")" asp-controller="Performance" asp-action="Index"><i class="bi bi-graph-up-arrow"></i> Performance</a>
+                }
+                @if (User.EmployeeId() is not null)
+                {
+                    var performanceTasks = await Performance.PendingCountAsync(User);
+                    <a class="nav-item @Active("MyPerformance")" asp-controller="MyPerformance" asp-action="Index"><i class="bi bi-bullseye"></i> My performance @if (performanceTasks > 0) { <em class="bg-danger border-danger text-white">@performanceTasks</em> }</a>
+                    <a class="nav-item @Active("Interviews")" asp-controller="Interviews" asp-action="Index"><i class="bi bi-camera-video"></i> My interviews</a>
+                }
+
+                @if (setupLinks.Count > 0)
+                {
+                    <div class="nav-label">Setup</div>
+                    @foreach (var l in setupLinks)
+                    {
+                        <a class="nav-item @Active([l.Controller, .. l.Also])" asp-controller="@l.Controller" asp-action="Index"><i class="bi @l.Icon"></i> @l.Label</a>
+                    }
+                }
+            }
+            @if (isPlatformUser)
+            {
+                var platformAudit = controller == "Platform" && action == "Audit";
+                <div class="nav-label">Platform</div>
+                @if (Access.Can(Permissions.PlatformCompaniesView))
+                {
+                    <a class="nav-item @(controller == "Platform" && !platformAudit ? "active" : "")" asp-controller="Platform" asp-action="Index"><i class="bi bi-buildings"></i> Companies</a>
+                }
+                @if (Access.Can(Permissions.PlatformTemplates))
+                {
+                    <a class="nav-item @Active("RoleTemplates")" asp-controller="RoleTemplates" asp-action="Index"><i class="bi bi-ui-checks-grid"></i> Role templates</a>
+                }
+                @if (Access.Can(Permissions.PlatformStaff))
+                {
+                    <a class="nav-item @Active("PlatformStaff", "PlatformRoles")" asp-controller="PlatformStaff" asp-action="Index"><i class="bi bi-person-gear"></i> Platform staff</a>
+                }
+                @if (Access.Can(Permissions.PlatformSettings))
+                {
+                    <a class="nav-item @(controller == "PlatformSettings" && action != "Push" ? "active" : "")" asp-controller="PlatformSettings" asp-action="Email"><i class="bi bi-envelope-at"></i> Email settings</a>
+                    <a class="nav-item @(controller == "PlatformSettings" && action == "Push" ? "active" : "")" asp-controller="PlatformSettings" asp-action="Push"><i class="bi bi-bell"></i> Push notifications</a>
+                }
+                @if (Access.Can(Permissions.PlatformAudit))
+                {
+                    <a class="nav-item @(platformAudit ? "active" : "")" asp-controller="Platform" asp-action="Audit"><i class="bi bi-journal-text"></i> Audit log</a>
+                }
+            }
+        </nav>
+    </aside>
+    @* Behind the open menu on phones: a tap here closes the menu instead of clicking the page underneath. *@
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="btn btn-icon sidebar-toggle" type="button" id="sidebarToggle" aria-controls="sidebar" aria-label="Show or hide the menu" title="Show or hide the menu"><i class="bi bi-list"></i></button>
+            <div class="topbar-title">@ViewData["Title"]</div>
+            @if (User.IsActingAsCompany())
+            {
+                <form asp-controller="Platform" asp-action="Leave" method="post" class="acting-banner">
+                    <i class="bi bi-incognito"></i> <span class="acting-text">Acting as administrator of</span> <strong class="text-truncate">@User.CompanyName()</strong>
+                    <button class="btn btn-sm btn-light ms-2">Exit</button>
+                </form>
+            }
+            <div class="dropdown ms-auto">
+                <button class="btn user-chip dropdown-toggle" data-bs-toggle="dropdown">
+                    @{
+                        // The signed-in employee's own photo, when they have one (not while a platform admin acts as a company).
+                        var myPhoto = inCompany && !User.IsActingAsCompany() && User.EmployeeId() is { } myId
+                            ? await Db.AllEmployees.Where(x => x.Id == myId && x.PhotoPath != null).Select(x => new { x.Id, x.UpdatedAtUtc }).FirstOrDefaultAsync()
+                            : null;
+                    }
+                    @if (myPhoto is not null)
+                    {
+                        <img class="avatar avatar-sm" src="@Context.Request.PathBase/employees/photo/@myPhoto.Id?v=@(myPhoto.UpdatedAtUtc?.Ticks ?? 0)" alt="" />
+                    }
+                    else
+                    {
+                        <span class="avatar avatar-sm" style="--hue:@Ui.AvatarHue(User.DisplayName())">@Ui.Initials(User.DisplayName())</span>
+                    }
+                    <span class="d-none d-sm-inline">@User.DisplayName()</span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    <li class="dropdown-header">@User.Identity?.Name</li>
+                    <li><a class="dropdown-item" asp-controller="Account" asp-action="ChangePassword"><i class="bi bi-key me-2"></i>Change password</a></li>
+                    <li><a class="dropdown-item" asp-controller="Security" asp-action="Index"><i class="bi bi-shield-lock me-2"></i>Two-step sign-in</a></li>
+                    <li><hr class="dropdown-divider" /></li>
+                    <li>
+                        <form asp-controller="Account" asp-action="Logout" method="post">
+                            <button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign out</button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+        </header>
+
+        <main class="content">
+            <partial name="_Flash" />
+            @RenderBody()
+        </main>
+        <footer class="app-footer d-print-none"><partial name="_Copyright" /></footer>
+    </div>
+</div>
+
+<script src="~/lib/jquery/dist/jquery.min.js"></script>
+<script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+<script src="~/js/site.js" asp-append-version="true"></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,87 @@
+@model Hrms.Web.Controllers.SecurityController.PageModel
+@{
+    ViewData["Title"] = "Two-step sign-in";
+}
+<div class="page-head"><div><h1>Two-step sign-in</h1><p>A code from your phone as well as your password, so a stolen password alone can't get into your account.</p></div></div>
+
+@if (Model.Forced)
+{
+    <div class="alert alert-warning" style="max-width:820px"><i class="bi bi-shield-lock me-1"></i><strong>Your role requires two-step sign-in.</strong> Set it up now to continue. It takes about a minute.</div>
+}
+
+@if (!Model.Enabled)
+{
+    <div class="card" style="max-width:820px">
+        <div class="card-header"><i class="bi bi-phone"></i> Set up your authenticator app</div>
+        <div class="card-body">
+            <ol class="mb-0 ps-3">
+                <li class="mb-3">
+                    <div class="fw-semibold">Install an authenticator app on your phone</div>
+                    <div class="small text-muted">Microsoft Authenticator, Google Authenticator or any other app that shows 6-digit codes. Most password managers can do it too.</div>
+                </li>
+                <li class="mb-3">
+                    <div class="fw-semibold">In the app, add an account and scan this code</div>
+                    <div class="d-flex flex-wrap gap-4 align-items-center mt-2">
+                        <img src="@Model.QrCode" alt="QR code for your authenticator app" width="190" height="190" class="border rounded p-1 bg-white" />
+                        <div class="small" style="max-width:340px">
+                            <div class="text-muted mb-1">Can't scan it? Choose "enter a setup key" in the app and type:</div>
+                            <div class="font-monospace fs-6 user-select-all bg-light border rounded px-2 py-1 mb-2" id="sharedKey">@Model.SharedKey</div>
+                            <div class="text-muted">Account: @Model.Email · Type: time-based</div>
+                        </div>
+                    </div>
+                </li>
+                <li>
+                    <div class="fw-semibold mb-2">Enter the 6-digit code the app now shows</div>
+                    <form asp-action="Enable" method="post" class="d-flex flex-wrap gap-2" style="max-width:360px">
+                        <input name="code" class="form-control form-control-lg font-monospace text-center" style="max-width:180px" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000000" required autofocus />
+                        <button class="btn btn-primary btn-lg">Turn on</button>
+                    </form>
+                </li>
+            </ol>
+        </div>
+    </div>
+}
+else
+{
+    <div class="row g-3" style="max-width:980px">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header"><i class="bi bi-shield-check text-success"></i> Two-step sign-in is on</div>
+                <div class="card-body">
+                    <p class="mb-2">Signing in as <strong>@Model.Email</strong> asks for a code from your authenticator app after your password.</p>
+                    <p class="small text-muted mb-3">
+                        @if (Model.Required) { <span><i class="bi bi-lock me-1"></i>Required for your role, so it can't be turned off.</span> }
+                        @if (Model.DeviceRemembered) { <span class="d-block mt-1"><i class="bi bi-laptop me-1"></i>This device is remembered and won't ask for a code for up to 30 days.</span> }
+                    </p>
+                    @if (Model.DeviceRemembered)
+                    {
+                        <form asp-action="ForgetDevice" method="post" class="d-inline"><button class="btn btn-sm btn-light border">Forget this device</button></form>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header"><i class="bi bi-life-preserver"></i> Recovery codes</div>
+                <div class="card-body">
+                    <p class="mb-2"><span class="fs-4 fw-semibold @(Model.RecoveryCodesLeft <= 3 ? "text-danger" : "text-dark")">@Model.RecoveryCodesLeft</span> <span class="text-muted">left</span></p>
+                    <p class="small text-muted">For when you don't have your phone. Each works once. Making new ones cancels the old ones.</p>
+                    <form asp-action="NewRecoveryCodes" method="post" data-confirm="Make new recovery codes? The ones you saved will stop working."><button class="btn btn-sm btn-light border">Make new codes</button></form>
+                </div>
+            </div>
+        </div>
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header"><i class="bi bi-phone-flip"></i> New phone@(Model.Required ? "" : " or turn off")</div>
+                <div class="card-body">
+                    <p class="small text-muted">Confirm with your password. Your current authenticator and recovery codes will stop working@(Model.Required ? ", and you'll set up the new phone straight away" : "").</p>
+                    <form method="post" class="d-flex flex-wrap gap-2 align-items-center" style="max-width:640px">
+                        <input type="password" name="password" class="form-control" style="max-width:240px" placeholder="Your password" autocomplete="current-password" required />
+                        <button class="btn btn-light border" asp-action="Reset"><i class="bi bi-arrow-repeat me-1"></i>Set up a new phone</button>
+                        @if (!Model.Required) { <button class="btn btn-outline-danger" asp-action="Disable">Turn off two-step sign-in</button> }
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+}

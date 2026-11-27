@@ -1,0 +1,244 @@
+@model JobApplication
+@{
+    var c = Model.Candidate!;
+    var job = Model.JobOpening!;
+    ViewData["Title"] = $"{c.FullName} · {job.Title}";
+    var others = (List<JobApplication>)ViewBag.OtherApplications;
+    bool canSetPay = ViewBag.CanSetPay;
+    var cards = Model.Interviews.SelectMany(i => i.Scorecards).ToList();
+    var liveOffer = Model.Offers.OrderByDescending(o => o.CreatedAtUtc).FirstOrDefault(o => o.Status is not (OfferStatus.Withdrawn or OfferStatus.Declined));
+    var draft = Model.Offers.FirstOrDefault(o => o.Status == OfferStatus.Draft);
+    var nextStages = new[] { ApplicationStage.Applied, ApplicationStage.Screening, ApplicationStage.Interview, ApplicationStage.Offer }.Where(s => s != Model.Stage);
+    string Rec(Recommendation r) => r switch { Recommendation.StrongYes => "Strong yes", Recommendation.Yes => "Yes", Recommendation.No => "No", _ => "Strong no" };
+    string RecCss(Recommendation r) => r >= Recommendation.Yes ? "text-success" : "text-danger";
+}
+<partial name="_Tabs" />
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="profile-head">
+            <span class="avatar avatar-xl" style="--hue:@Ui.AvatarHue(c.FullName)">@Ui.Initials(c.FullName)</span>
+            <div class="flex-grow-1">
+                <h1>@c.FullName <span class="stage-chip stage-@Model.Stage align-middle">@Model.Stage</span></h1>
+                <div class="text-muted mb-2">@(c.CurrentTitle ?? "—")@(c.CurrentEmployer is null ? "" : $" at {c.CurrentEmployer}") · applied for <a asp-action="Job" asp-route-id="@job.Id">@job.Title</a> (@job.Reference)</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="chip"><i class="bi bi-envelope"></i>@c.Email</span>
+                    @if (c.Phone is not null) { <span class="chip"><i class="bi bi-phone"></i>@c.Phone</span> }
+                    @if (c.City is not null) { <span class="chip"><i class="bi bi-geo-alt"></i>@c.City</span> }
+                    @if (c.ExperienceYears is { } y) { <span class="chip"><i class="bi bi-hourglass"></i>@y.ToString("0.#") yrs</span> }
+                    <span class="chip"><i class="bi bi-signpost"></i>@c.Source.Humanize()@(Model.ReferredBy is null ? "" : $" by {Model.ReferredBy.FullName}")</span>
+                    @if (cards.Count > 0) { <span class="chip"><span class="stars">★</span>@cards.Average(x => x.Rating).ToString("0.0") from @cards.Count scorecard(s)</span> }
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                @if (c.CvPath is not null) { <a class="btn btn-light border" asp-action="Cv" asp-route-id="@c.Id"><i class="bi bi-file-earmark-person me-1"></i>CV</a> }
+                @if (Model.HiredEmployee is { } emp)
+                {
+                    <a class="btn btn-success" asp-controller="Employees" asp-action="Details" asp-route-id="@emp.Id"><i class="bi bi-person-check me-1"></i>@emp.EmployeeCode</a>
+                }
+                else
+                {
+                    <div class="dropdown">
+                        <button class="btn btn-primary dropdown-toggle" data-bs-toggle="dropdown">Move</button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                            @foreach (var s in nextStages)
+                            {
+                                <li><form asp-action="Move" asp-route-id="@Model.Id" method="post"><input type="hidden" name="stage" value="@((int)s)" /><button class="dropdown-item">@s</button></form></li>
+                            }
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><button class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#rejectModal">Reject…</button></li>
+                            <li><form asp-action="Move" asp-route-id="@Model.Id" method="post"><input type="hidden" name="stage" value="@((int)ApplicationStage.Withdrawn)" /><button class="dropdown-item">Candidate withdrew</button></form></li>
+                        </ul>
+                    </div>
+                }
+            </div>
+        </div>
+        @if (Model.Stage == ApplicationStage.Rejected) { <div class="alert alert-danger py-2 mt-3 mb-0"><i class="bi bi-x-circle me-1"></i>Rejected: @Model.RejectionReason</div> }
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="card mb-3">
+            <div class="card-header justify-content-between"><span><i class="bi bi-camera-video"></i> Interviews</span>
+                @if (Model.IsActive) { <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#scheduleModal"><i class="bi bi-plus-lg me-1"></i>Schedule</button> }</div>
+            <div class="card-body py-1">
+                @foreach (var i in Model.Interviews.OrderByDescending(x => x.ScheduledAt))
+                {
+                    <div class="border-bottom py-3">
+                        <div class="d-flex justify-content-between flex-wrap gap-2">
+                            <div><strong>@i.Title</strong> · @i.ScheduledAt.ToString("ddd dd MMM yyyy, HH:mm") · @i.DurationMinutes min · @i.Mode.Humanize()
+                                <div class="small text-muted">@i.Location · Panel: @string.Join(", ", i.Panel.Select(p => p.Employee?.FullName))</div></div>
+                            <div class="d-flex gap-1 align-items-start">
+                                <span class="badge @(i.Status switch { InterviewStatus.Completed => "text-bg-success", InterviewStatus.Cancelled => "text-bg-secondary", InterviewStatus.NoShow => "text-bg-danger", _ => "text-bg-info" })">@i.Status.Humanize()</span>
+                                @if (i.Status == InterviewStatus.Scheduled)
+                                {
+                                    <form asp-action="ChangeInterview" asp-route-id="@i.Id" method="post" class="d-inline"><input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)InterviewStatus.NoShow)" /><button class="btn btn-sm btn-light border py-0">No-show</button></form>
+                                    <form asp-action="ChangeInterview" asp-route-id="@i.Id" method="post" class="d-inline" data-confirm="Cancel this interview?"><input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)InterviewStatus.Cancelled)" /><button class="btn btn-sm btn-light border py-0">Cancel</button></form>
+                                }
+                            </div>
+                        </div>
+                        @foreach (var s in i.Scorecards)
+                        {
+                            <div class="mt-2 p-2 rounded" style="background:#f8fafc">
+                                <div class="small"><strong>@s.Interviewer?.FullName</strong> · <span class="stars">@(new string('★', s.Rating))@(new string('☆', 5 - s.Rating))</span> · <span class="fw-semibold @RecCss(s.Recommendation)">@Rec(s.Recommendation)</span></div>
+                                @if (s.Strengths is not null) { <div class="small"><span class="text-success">+</span> @s.Strengths</div> }
+                                @if (s.Concerns is not null) { <div class="small"><span class="text-danger">−</span> @s.Concerns</div> }
+                            </div>
+                        }
+                        @if (i.Scorecards.Count < i.Panel.Count && i.Status != InterviewStatus.Cancelled)
+                        {
+                            <div class="small text-muted mt-1">Waiting for feedback from @string.Join(", ", i.Panel.Where(p => i.Scorecards.All(s => s.InterviewerId != p.EmployeeId)).Select(p => p.Employee?.FullName)).</div>
+                        }
+                    </div>
+                }
+                @if (Model.Interviews.Count == 0) { <div class="empty">No interviews yet.</div> }
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-envelope-paper"></i> Offer</div>
+            <div class="card-body">
+                @if (liveOffer is not null)
+                {
+                    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+                        <div>
+                            <div class="h5 mb-1">@Ui.Money(liveOffer.GrossSalary) a month · @(liveOffer.Designation?.Title ?? job.Title)</div>
+                            <div class="small text-muted">Joining @Ui.Date(liveOffer.JoiningDate) · @liveOffer.EmploymentType.Humanize() · @liveOffer.ProbationMonths months' probation@(liveOffer.ExpiresOn is { } ex ? $" · valid until {Ui.Date(ex)}" : "")</div>
+                        </div>
+                        <span class="badge align-self-start @(liveOffer.Status switch { OfferStatus.Accepted => "text-bg-success", OfferStatus.Sent => "text-bg-warning", _ => "text-bg-secondary" })">@liveOffer.Status</span>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <a class="btn btn-light border" asp-action="OfferLetter" asp-route-id="@liveOffer.Id" target="_blank"><i class="bi bi-printer me-1"></i>Offer letter</a>
+                        @if (liveOffer.Status == OfferStatus.Draft)
+                        {
+                            <form asp-action="OfferStatus" asp-route-id="@liveOffer.Id" method="post"><input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)OfferStatus.Sent)" /><button class="btn btn-primary">Mark as sent</button></form>
+                        }
+                        @if (liveOffer.Status == OfferStatus.Sent)
+                        {
+                            <form asp-action="OfferStatus" asp-route-id="@liveOffer.Id" method="post"><input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)OfferStatus.Accepted)" /><button class="btn btn-success">Candidate accepted</button></form>
+                            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#declineModal">Candidate declined</button>
+                        }
+                        @if (liveOffer.Status == OfferStatus.Accepted && Model.HiredEmployeeId is null)
+                        {
+                            <form asp-action="Hire" asp-route-id="@Model.Id" method="post" class="d-flex gap-2 align-items-center" data-confirm="Create an employee record for @c.FullName, joining @Ui.Date(liveOffer.JoiningDate)?">
+                                @if (canSetPay) { <div class="form-check m-0"><input class="form-check-input" type="checkbox" name="setSalary" value="true" id="setSalary" checked /><label class="form-check-label small" for="setSalary">Set salary from the offer</label></div> }
+                                <button class="btn btn-success"><i class="bi bi-person-plus me-1"></i>Hire: create employee</button>
+                            </form>
+                        }
+                        @if (liveOffer.Status is OfferStatus.Draft or OfferStatus.Sent || (liveOffer.Status == OfferStatus.Accepted && Model.HiredEmployeeId is null))
+                        {
+                            <form asp-action="OfferStatus" asp-route-id="@liveOffer.Id" method="post" data-confirm="Withdraw this offer?"><input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)OfferStatus.Withdrawn)" /><button class="btn btn-light border">Withdraw</button></form>
+                        }
+                    </div>
+                    @if (!canSetPay && liveOffer.Status == OfferStatus.Accepted && Model.HiredEmployeeId is null) { <div class="small text-muted mt-2">Payroll staff set the salary after hiring; you don't have the payroll role.</div> }
+                }
+                @if (Model.IsActive && (liveOffer is null || liveOffer.Status == OfferStatus.Draft))
+                {
+                    var o = draft;
+                    <form asp-action="SaveOffer" asp-route-id="@Model.Id" method="post" class="row g-2 @(liveOffer is null ? "" : "mt-3 border-top pt-3")">
+                        <input type="hidden" name="offerId" value="@(o?.Id ?? 0)" />
+                        <div class="col-md-4"><label class="form-label">Designation</label><select name="designationId" class="form-select" asp-items='new SelectList((SelectList)ViewBag.Designations, "Value", "Text", o?.DesignationId ?? job.DesignationId)'><option value="">—</option></select></div>
+                        <div class="col-md-4"><label class="form-label">Department</label><select name="departmentId" class="form-select" asp-items='new SelectList((SelectList)ViewBag.Departments, "Value", "Text", o?.DepartmentId ?? job.DepartmentId)'><option value="">—</option></select></div>
+                        <div class="col-md-4"><label class="form-label">Location</label><select name="branchId" class="form-select" asp-items='new SelectList((SelectList)ViewBag.Branches, "Value", "Text", o?.BranchId ?? job.BranchId)'><option value="">—</option></select></div>
+                        <div class="col-md-3"><label class="form-label req">Monthly gross</label><input name="grossSalary" type="number" step="1000" min="1" class="form-control" required value="@((o?.GrossSalary ?? c.ExpectedSalary ?? job.SalaryMax)?.ToString("0"))" /></div>
+                        <div class="col-md-3"><label class="form-label req">Joining date</label><input name="joiningDate" type="date" class="form-control" required value="@((o?.JoiningDate ?? DateOnly.FromDateTime(DateTime.Today.AddDays(30))).ToString("yyyy-MM-dd"))" /></div>
+                        <div class="col-md-2"><label class="form-label">Probation (months)</label><input name="probationMonths" type="number" min="0" max="24" class="form-control" value="@(o?.ProbationMonths ?? 3)" /></div>
+                        <div class="col-md-2"><label class="form-label">Type</label><select name="employmentType" class="form-select" asp-items="Ui.EnumOptions<EmploymentType>(o?.EmploymentType ?? job.EmploymentType)"></select></div>
+                        <div class="col-md-2"><label class="form-label">Valid until</label><input name="expiresOn" type="date" class="form-control" value="@((o?.ExpiresOn ?? DateOnly.FromDateTime(DateTime.Today.AddDays(7))).ToString("yyyy-MM-dd"))" /></div>
+                        <div class="col-12"><label class="form-label">Other terms</label><textarea name="terms" rows="2" class="form-control" placeholder="Benefits, notice period, conditions…">@o?.Terms</textarea></div>
+                        <div class="col-12"><button class="btn btn-primary">@(o is null ? "Create offer" : "Update draft")</button>
+                            @if (c.ExpectedSalary is { } es) { <span class="small text-muted ms-2">Candidate expects @Ui.Money(es)@(job.SalaryMax is { } mx ? $"; budget up to {Ui.Money(mx)}" : "").</span> }</div>
+                    </form>
+                }
+                @foreach (var old in Model.Offers.Where(x => x.Status is OfferStatus.Declined or OfferStatus.Withdrawn))
+                {
+                    <div class="small text-muted mt-2">Earlier offer of @Ui.Money(old.GrossSalary) @old.Status.ToString().ToLowerInvariant()@(old.DeclineReason is null ? "" : $": {old.DeclineReason}").</div>
+                }
+            </div>
+        </div>
+
+        @if (Model.CoverLetter is not null)
+        {
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-chat-quote"></i> Cover letter</div><div class="card-body job-body small">@Model.CoverLetter</div></div>
+        }
+    </div>
+
+    <div class="col-xl-4">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person-lines-fill"></i> Candidate</div>
+            <div class="card-body">
+                <dl class="kv">
+                    <dt>Current role</dt><dd>@(c.CurrentTitle ?? "—")</dd>
+                    <dt>Employer</dt><dd>@(c.CurrentEmployer ?? "—")</dd>
+                    <dt>Expected salary</dt><dd>@(c.ExpectedSalary is { } expected ? Ui.Money(expected) : "—")</dd>
+                    <dt>Notice period</dt><dd>@(c.NoticePeriodDays is { } n ? $"{n} days" : "—")</dd>
+                    <dt>LinkedIn</dt><dd>@if (c.LinkedInUrl is { } li && Uri.TryCreate(li, UriKind.Absolute, out var u) && u.Scheme is "https" or "http") { <a href="@u" target="_blank" rel="noopener noreferrer">Profile</a> } else { <text>—</text> }</dd>
+                    <dt>Consent</dt><dd>@Ui.Date(c.ConsentAtUtc)</dd>
+                </dl>
+                @if (others.Count > 0)
+                {
+                    <div class="small fw-semibold mt-3 mb-1">Other applications</div>
+                    @foreach (var o in others) { <div class="small"><a asp-action="Application" asp-route-id="@o.Id">@o.JobOpening?.Title</a> · <span class="stage-chip stage-@o.Stage">@o.Stage</span></div> }
+                }
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><i class="bi bi-clock-history"></i> Activity</div>
+            <div class="card-body">
+                <form asp-action="Note" asp-route-id="@Model.Id" method="post" class="mb-3">
+                    <textarea name="note" class="form-control form-control-sm mb-2" rows="2" placeholder="Add a note for the hiring team" maxlength="300" required></textarea>
+                    <button class="btn btn-sm btn-primary">Add note</button>
+                </form>
+                <ul class="timeline">
+                    @foreach (var e in Model.Events)
+                    {
+                        <li><span class="dot"><i class="bi @(e.Type switch { ApplicationEventType.Applied => "bi-inbox", ApplicationEventType.StageChanged => "bi-arrow-right", ApplicationEventType.InterviewScheduled => "bi-camera-video", ApplicationEventType.Feedback => "bi-star", ApplicationEventType.Offer => "bi-envelope-paper", ApplicationEventType.Hired => "bi-person-check text-success", _ => "bi-chat-left-text" })"></i></span>
+                            <div class="small fw-semibold text-dark">@e.Summary</div>
+                            @if (e.Details is not null) { <div class="small">@e.Details</div> }
+                            <div class="small text-muted">@e.CreatedAtUtc.ToLocalTime().ToString("dd MMM, HH:mm") · @e.RecordedBy</div></li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="rejectModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered">
+    <form asp-action="Move" asp-route-id="@Model.Id" method="post" class="modal-content">
+        <input type="hidden" name="stage" value="@((int)ApplicationStage.Rejected)" />
+        <div class="modal-header"><h5 class="modal-title">Reject @c.FirstName</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body"><label class="form-label req" for="reason">Reason (kept on file, not sent to the candidate)</label>
+            <select class="form-select mb-2" onchange="document.getElementById('reason').value = this.value"><option value="">Pick a common reason…</option><option>Not enough experience</option><option>Salary expectations too high</option><option>Skills don't match the role</option><option>Better-suited candidates</option><option>Not available in time</option></select>
+            <input id="reason" name="reason" class="form-control" required />
+            <div class="form-check mt-3"><input class="form-check-input" type="checkbox" id="emailCandidate" name="emailCandidate" value="true" checked /><label class="form-check-label" for="emailCandidate">Send @c.FirstName a polite decline email (the reason above is not included)</label></div></div>
+        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Reject</button></div>
+    </form>
+</div></div>
+
+@if (liveOffer?.Status == OfferStatus.Sent)
+{
+    <div class="modal fade" id="declineModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered">
+        <form asp-action="OfferStatus" asp-route-id="@liveOffer.Id" method="post" class="modal-content">
+            <input type="hidden" name="applicationId" value="@Model.Id" /><input type="hidden" name="status" value="@((int)OfferStatus.Declined)" />
+            <div class="modal-header"><h5 class="modal-title">Offer declined</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body"><label class="form-label req" for="declineReason">Why did they decline?</label><input id="declineReason" name="reason" class="form-control" required placeholder="e.g. Accepted a counter-offer" /></div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Record</button></div>
+        </form>
+    </div></div>
+}
+
+<div class="modal fade" id="scheduleModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg">
+    <form asp-action="Schedule" asp-route-id="@Model.Id" method="post" class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">Schedule an interview with @c.FirstName</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body row g-2">
+            <div class="col-md-6"><label class="form-label">Title</label><input name="title" class="form-control" value="@(Model.Interviews.Count == 0 ? "First interview" : "Second interview")" /></div>
+            <div class="col-md-6"><label class="form-label req">When</label><input name="scheduledAt" type="datetime-local" class="form-control" required value="@DateTime.Today.AddDays(2).AddHours(11).ToString("yyyy-MM-ddTHH:mm")" /></div>
+            <div class="col-md-3"><label class="form-label">Minutes</label><input name="durationMinutes" type="number" min="5" max="480" value="45" class="form-control" /></div>
+            <div class="col-md-3"><label class="form-label">Mode</label><select name="mode" class="form-select" asp-items="Ui.EnumOptions<InterviewMode>()"></select></div>
+            <div class="col-md-6"><label class="form-label">Room, address or meeting link</label><input name="location" class="form-control" placeholder="e.g. Board room, Head Office" /></div>
+            <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="inviteCandidate" name="emailCandidate" value="true" checked /><label class="form-check-label" for="inviteCandidate">Email @c.FirstName a calendar invitation (@c.Email)</label></div></div>
+            <div class="col-12"><label class="form-label req">Interviewers</label><select name="panel" multiple size="6" class="form-select" asp-items="ViewBag.Employees" required></select><div class="form-text">Ctrl/Cmd-click to choose several. They'll see it under My interviews and can submit feedback there.</div></div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Schedule</button></div>
+    </form>
+</div></div>

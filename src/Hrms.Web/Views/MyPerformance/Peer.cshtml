@@ -1,0 +1,38 @@
+@model PeerFeedbackRequest
+@{
+    var e = Model.Appraisal!.Employee!;
+    ViewData["Title"] = $"Feedback on {e.FullName}";
+    var answered = Model.SubmittedAtUtc is not null || Model.Declined;
+}
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> My performance</a>
+<form asp-action="Peer" asp-route-id="@Model.Id" method="post" class="card" style="max-width:760px">
+    <div class="card-header"><span class="person">@Html.Avatar(e, "avatar-sm")<span><span class="person-name">@e.FullName</span> <span class="person-sub">@(e.Designation?.Title) · @Model.Appraisal.AppraisalCycle?.Name</span></span></span></div>
+    <div class="card-body">
+        <p class="small text-muted">@Model.RequestedBy is reviewing @e.FirstName and asked for your view. Your answers go to the reviewer and HR, not to @e.FirstName.</p>
+        @if (answered)
+        {
+            <div class="alert alert-secondary">@(Model.Declined ? "You declined this request." : $"You answered on {Ui.Date(Model.SubmittedAtUtc)}. Thank you.")</div>
+        }
+        else
+        {
+            <label class="form-label req">Overall, how well does @e.FirstName work with you?</label>
+            <div class="rating-choice mb-3">
+                @for (var v = 1; v <= 5; v++)
+                {
+                    <input type="radio" class="btn-check" name="rating" id="r@(v)" value="@v" required />
+                    <label class="btn btn-outline-primary" for="r@(v)">@v</label>
+                }
+                <span class="small text-muted ms-2">1 = rarely meets expectations · 5 = outstanding</span>
+            </div>
+            <label class="form-label req">What do they do well?</label>
+            <textarea name="strengths" class="form-control mb-3" rows="3" maxlength="2000" required></textarea>
+            <label class="form-label">What could they do better?</label>
+            <textarea name="improvements" class="form-control" rows="3" maxlength="2000"></textarea>
+        }
+    </div>
+    @if (!answered)
+    {
+        <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Send feedback</button>
+            <button class="btn btn-light border" name="decline" value="true" formnovalidate data-confirm="Decline to give feedback?">I can't comment</button></div>
+    }
+</form>

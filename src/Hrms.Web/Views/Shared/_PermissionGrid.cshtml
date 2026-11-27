@@ -1,0 +1,52 @@
+@model PermissionGridModel
+<div class="perm-grid" data-perm-grid>
+    @if (!Model.ReadOnly)
+    {
+        <div class="d-flex flex-wrap gap-2 mb-2 small">
+            <button type="button" class="btn btn-sm btn-light border" data-perm-all>Tick everything</button>
+            <button type="button" class="btn btn-sm btn-light border" data-perm-view>View only, everywhere</button>
+            <button type="button" class="btn btn-sm btn-light border" data-perm-none>Clear</button>
+            <span class="text-muted align-self-center ms-1">Manage, Approve and the others bring View with them.</span>
+        </div>
+    }
+    @foreach (var group in Model.Catalogue.GroupBy(m => m.Group))
+    {
+        <div class="perm-group">
+            <div class="perm-group-head">@group.Key</div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Module</th><th class="text-center">View</th><th class="text-center">Manage</th><th class="text-center">Approve</th><th>Other</th></tr></thead>
+                    <tbody>
+                    @foreach (var m in group)
+                    {
+                        <tr data-perm-module="@m.Key">
+                            <td><div class="fw-semibold">@m.Name</div><div class="small text-muted">@m.Description</div></td>
+                            @foreach (var verb in new[] { "view", "manage", "approve" })
+                            {
+                                var g = m.Find(verb);
+                                <td class="text-center">
+                                    @if (g is not null)
+                                    {
+                                        <input class="form-check-input" type="checkbox" name="permissions" value="@g.Key" id="p-@g.Key" title="@g.Description"
+                                               data-perm-verb="@verb" checked="@Model.Has(g.Key)" disabled="@Model.ReadOnly" aria-label="@m.Name: @g.Label" />
+                                    }
+                                </td>
+                            }
+                            <td>
+                                @foreach (var g in m.Others)
+                                {
+                                    <div class="form-check form-check-inline m-0 me-2" title="@g.Description">
+                                        <input class="form-check-input" type="checkbox" name="permissions" value="@g.Key" id="p-@g.Key" data-perm-verb="other"
+                                               checked="@Model.Has(g.Key)" disabled="@Model.ReadOnly" />
+                                        <label class="form-check-label small" for="p-@g.Key">@g.Label</label>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>

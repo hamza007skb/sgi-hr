@@ -1,0 +1,119 @@
+@model List<PayoutSheet>
+@{
+    var company = (Company)ViewBag.Company;
+    ViewData["Title"] = Model.Count == 1 ? $"{Model[0].Head.Name} payout sheet" : "Expense payout sheets";
+    var first = Model.FirstOrDefault();
+}
+@section Head {
+    <style>
+        .ps { font-size: 12px; }
+        .ps-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin-bottom: 12px; }
+        .ps-centre { text-align: center; }
+        .ps-company { display: flex; justify-content: center; align-items: center; gap: 14px; }
+        .ps-company img { max-height: 52px; }
+        .ps-company-name { font-size: 20px; font-weight: 700; }
+        .ps-title { font-size: 16px; font-weight: 700; margin-top: 2px; text-transform: uppercase; letter-spacing: .03em; }
+        .ps-status { text-align: right; }
+        .ps table { border-collapse: collapse; width: 100%; }
+        .ps th, .ps td { border: 1px solid #cbd5e1; padding: 4px 6px; vertical-align: top; }
+        .ps thead th { background: #f1f5f9; text-align: center; font-weight: 600; vertical-align: bottom; }
+        .ps td.n, .ps th.n { text-align: right; white-space: nowrap; }
+        .ps tfoot td { background: #f1f5f9; font-weight: 700; }
+        .ps td.sign { min-width: 110px; }
+        .ps .signoff { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin-top: 56px; }
+        .ps .signoff div { border-top: 1px solid #334155; padding-top: 4px; text-align: center; }
+        .ps-page + .ps-page { margin-top: 24px; }
+        @@media print {
+            @@page { size: A4 portrait; margin: 10mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .ps { font-size: 10px; }
+            .ps thead { display: table-header-group; }
+            .ps tr { break-inside: avoid; }
+            .ps-page + .ps-page { break-before: page; margin-top: 0; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+}
+<div class="no-print">
+    <partial name="_Tabs" />
+    @if (first?.PayoutId is { } pid)
+    {
+        <a class="back-link" asp-action="Payout" asp-route-id="@pid"><i class="bi bi-arrow-left"></i> Payout</a>
+    }
+    else if (first is not null)
+    {
+        <a class="back-link" asp-action="Payouts" asp-route-year="@first.Period.Year" asp-route-month="@first.Period.Month" asp-route-headId="@first.Head.Id"><i class="bi bi-arrow-left"></i> Payouts</a>
+    }
+    <div class="page-head">
+        <div><h1>@ViewData["Title"]</h1>
+            <p>@(first?.PaidOn is null ? "Not paid yet: print it for approval, then mark it paid." : "As paid.") Each expense prints on its own sheet.</p></div>
+        <button class="btn btn-primary" onclick="window.print()" disabled="@(Model.Count == 0)"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+    </div>
+</div>
+
+@foreach (var s in Model)
+{
+    var cashOrCheque = s.Rows.Any(r => r.Mode != PaymentMode.BankTransfer);
+    <div class="card ps-page"><div class="card-body ps">
+        <div class="ps-head">
+            <div class="small text-muted">Amounts in @company.CurrencyCode</div>
+            <div class="ps-centre">
+                <div class="ps-company">
+                    @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" /> }
+                    <div class="ps-company-name">@(company.LegalName ?? company.Name)</div>
+                </div>
+                <div class="ps-title">@s.Head.Name payout sheet</div>
+                <div>@s.Head.Name claims up to @s.Period.ToString("MMMM yyyy")</div>
+            </div>
+            <div class="ps-status small">
+                @if (s.PaidOn is { } paid) { <strong>Paid on @Ui.Date(paid)</strong><br />@(s.PaidBy is null ? "" : $"by {s.PaidBy}") }
+                else { <strong>Not paid yet</strong><br /><span>prepared @Ui.Date(DateTime.Today)</span> }
+            </div>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Sr.</th><th>Emp code</th><th>Employee</th><th>Designation</th><th>Department</th><th class="n">Slips</th>
+                    @if (s.InLitres) { <th class="n">Litres</th> }
+                    <th class="n">Amount</th><th>Paid by</th>
+                    @if (cashOrCheque) { <th>Received by</th> }
+                </tr>
+            </thead>
+            <tbody>
+            @for (var i = 0; i < s.Rows.Count; i++)
+            {
+                var r = s.Rows[i];
+                <tr>
+                    <td class="n">@(i + 1)</td>
+                    <td>@r.Employee.EmployeeCode</td>
+                    <td>@r.Employee.FullName</td>
+                    <td>@(r.Employee.Designation?.Title ?? "")</td>
+                    <td>@(r.Employee.Department?.Name ?? "")</td>
+                    <td class="n">@r.Slips</td>
+                    @if (s.InLitres) { <td class="n">@r.Litres.ToString("#,0.##")</td> }
+                    <td class="n fw-semibold">@Ui.Money(r.Amount)</td>
+                    <td>@if (r.Mode == PaymentMode.BankTransfer) { @(r.Account is null ? "Bank: no account on file" : $"{r.Bank} {r.Account}".Trim()) } else { @r.Mode.Humanize() }</td>
+                    @if (cashOrCheque) { <td class="sign"></td> }
+                </tr>
+            }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="5">Total · @s.Rows.Count employee(s)</td>
+                    <td class="n">@s.Rows.Sum(r => r.Slips)</td>
+                    @if (s.InLitres) { <td class="n">@s.Rows.Sum(r => r.Litres).ToString("#,0.##")</td> }
+                    <td class="n">@Ui.Money(s.Total)</td>
+                    <td></td>
+                    @if (cashOrCheque) { <td></td> }
+                </tr>
+            </tfoot>
+        </table>
+        @if (s.Notes is { } notes) { <div class="mt-2"><strong>Notes:</strong> @notes</div> }
+        <div class="signoff small"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Accounts</div></div>
+    </div></div>
+}
+@if (Model.Count == 0) { <div class="empty"><i class="bi bi-receipt"></i>Nothing to print.</div> }

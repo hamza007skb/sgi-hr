@@ -1,0 +1,226 @@
+@model EmployeeMonthViewModel
+@using Hrms.Core.Contracts
+@{
+    var e = Model.Employee;
+    ViewData["Title"] = Model.SelfService ? "My attendance" : $"{e.FullName} · attendance";
+    var prev = Model.First.AddMonths(-1);
+    var next = Model.First.AddMonths(1);
+    var days = Model.Days.ToDictionary(d => d.Date);
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var lead = ((int)Model.First.DayOfWeek + 6) % 7; // Monday-first grid
+    var dim = DateTime.DaysInMonth(Model.Year, Model.Month);
+    var punchesByDay = Model.Punches.GroupBy(p => DateOnly.FromDateTime(Model.ToLocal(p.PunchTimeUtc))).ToDictionary(g => g.Key, g => g.ToList());
+    var todayInfo = ViewBag.Today as TodayAttendanceResponse;
+    var corrections = ViewBag.Corrections as List<AttendanceRegularization>;
+    string monthUrl(DateOnly m) => Model.SelfService ? Url.Action("Attendance", "Me", new { year = m.Year, month = m.Month })! : Url.Action("Employee", "Attendance", new { id = e.Id, year = m.Year, month = m.Month })!;
+}
+@if (!Model.SelfService) { <partial name="_Tabs" /> }
+
+@if (Model.SelfService && todayInfo is not null)
+{
+    <div class="card checkin-card mb-3">
+        <div class="card-body d-flex flex-wrap gap-3 align-items-center justify-content-between">
+            <div>
+                <div class="small opacity-75">@todayInfo.Date.ToString("dddd, dd MMMM") @if (todayInfo.ShiftName is not null) { <text>· @todayInfo.ShiftName</text> }</div>
+                <div class="h2 mb-1">@(todayInfo.Punches.Count == 0 ? "Not checked in" : todayInfo.NextDirection == PunchDirection.Out ? $"Checked in at {todayInfo.Punches[^1].TimeLocal:HH:mm}" : $"Checked out at {todayInfo.Punches[^1].TimeLocal:HH:mm}")</div>
+                <div class="small opacity-75" id="geoStatus">@(todayInfo.CanPunch ? (todayInfo.Geofence is { } g ? $"Allowed within {g.RadiusMeters} m of {g.BranchName}" + (todayInfo.RemoteAllowed ? ", or anywhere (field staff)" : "") : "Remote check-in allowed") : todayInfo.CannotPunchReason)</div>
+            </div>
+            @if (todayInfo.CanPunch)
+            {
+                <button id="punchBtn" class="btn btn-light btn-lg checkin-btn" data-direction="@todayInfo.NextDirection">
+                    <i class="bi @(todayInfo.NextDirection == PunchDirection.In ? "bi-box-arrow-in-right" : "bi-box-arrow-right") me-1"></i>@(todayInfo.NextDirection == PunchDirection.In ? "Check in" : "Check out")
+                </button>
+            }
+        </div>
+    </div>
+}
+
+<div class="page-head">
+    <div class="person">
+        @Html.Avatar(e)
+        <div><h1 class="h4 m-0">@(Model.SelfService ? "My attendance" : e.FullName)</h1><p class="m-0">@Model.First.ToString("MMMM yyyy") · @(e.Shift?.Name ?? "Default shift") · @e.Branch?.Name</p></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-light border" href="@monthUrl(prev)"><i class="bi bi-chevron-left"></i></a>
+        <a class="btn btn-light border" href="@monthUrl(next)"><i class="bi bi-chevron-right"></i></a>
+        @if (Model.SelfService)
+        {
+            <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#fixModal"><i class="bi bi-pencil-square me-1"></i>Request correction</button>
+        }
+        else
+        {
+            <a class="btn btn-light border" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id"><i class="bi bi-person me-1"></i>Profile</a>
+            <button class="btn btn-light border" data-bs-toggle="modal" data-bs-target="#punchModal"><i class="bi bi-plus-lg me-1"></i>Manual punch</button>
+        }
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    @{
+        var present = Model.Days.Count(d => d.Status is AttendanceStatus.Present);
+        var tiles = new[]
+        {
+            ("Present", present.ToString(), "tint-green"),
+            ("Absent", Model.Days.Sum(d => d.AbsentDays).ToString("0.#"), "tint-rose"),
+            ("Leave", Model.Days.Sum(d => d.LeaveDays).ToString("0.#"), "tint-indigo"),
+            ("Late", Model.Days.Count(d => d.IsLate).ToString(), "tint-amber"),
+            ("Worked", AttendanceUi.Hours(Model.Days.Sum(d => d.WorkedMinutes)), "tint-sky"),
+            ("Overtime", AttendanceUi.Hours(Model.Days.Sum(d => d.OvertimeMinutes)), "tint-green"),
+        };
+    }
+    @foreach (var (label, value, tint) in tiles)
+    {
+        <div class="col-4 col-xl-2"><div class="card stat py-2"><div><div class="stat-value">@value</div><div class="stat-label">@label</div></div></div></div>
+    }
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="calendar">
+            @foreach (var dow in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) { <div class="dow">@dow</div> }
+            @for (var i = 0; i < lead; i++) { <div class="cell out"></div> }
+            @for (var d = 1; d <= dim; d++)
+            {
+                var date = new DateOnly(Model.Year, Model.Month, d);
+                var day = days.GetValueOrDefault(date);
+                var (code, css, label) = AttendanceUi.Badge(day);
+                <div class="cell @(date == today ? "is-today" : "")" title="@label">
+                    <div class="d-flex justify-content-between align-items-start"><span class="num">@d</span>@if (day is not null) { <span class="att @css">@code</span> }</div>
+                    @if (day?.FirstIn is not null)
+                    {
+                        <div class="times text-muted mt-1">@AttendanceUi.Time(day.FirstIn)–@AttendanceUi.Time(day.LastOut)</div>
+                    }
+                    @if (day?.HolidayName is not null) { <div class="times small text-truncate" style="color:#6b21a8">@day.HolidayName</div> }
+                    @if (day?.LeaveType is not null) { <div class="times small text-truncate" style="color:@day.LeaveType.Color">@day.LeaveType.Name</div> }
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-list-ul"></i> Day by day</div>
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>OT</th><th>Punches</th></tr></thead>
+                    <tbody>
+                    @foreach (var d in Model.Days.OrderByDescending(x => x.Date))
+                    {
+                        var (code, css, label) = AttendanceUi.Badge(d);
+                        <tr>
+                            <td class="text-nowrap"><strong>@d.Date.ToString("dd")</strong> <span class="text-muted">@d.Date.ToString("ddd")</span></td>
+                            <td><span class="att-label @css"><span class="att @css">@code</span>@label</span></td>
+                            <td>@AttendanceUi.Time(d.FirstIn)</td>
+                            <td>@AttendanceUi.Time(d.LastOut)</td>
+                            <td>@AttendanceUi.Hours(d.WorkedMinutes)</td>
+                            <td>@(d.LateMinutes > 0 ? $"{d.LateMinutes}m" : "—")</td>
+                            <td>@AttendanceUi.Hours(d.OvertimeMinutes)</td>
+                            <td class="small">
+                                @foreach (var p in punchesByDay.GetValueOrDefault(d.Date) ?? [])
+                                {
+                                    var icon = p.Source switch { PunchSource.Biometric => "bi-fingerprint", PunchSource.Mobile => "bi-phone", PunchSource.Web => "bi-laptop", PunchSource.Manual => "bi-pencil", PunchSource.Regularization => "bi-check2-square", _ => "bi-upload" };
+                                    <span class="chip me-1 mb-1" title="@p.Source.Humanize()@(p.Note is null ? "" : $": {p.Note}")@(p.RecordedBy is null ? "" : $" ({p.RecordedBy})")"><i class="bi @icon"></i>@Model.ToLocal(p.PunchTimeUtc).ToString("HH:mm")</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Days.Count == 0) { <div class="empty"><i class="bi bi-calendar"></i>No attendance recorded this month.</div> }
+            </div>
+        </div>
+    </div>
+    @if (Model.SelfService && corrections is not null)
+    {
+        <div class="col-xl-4">
+            <div class="card">
+                <div class="card-header"><i class="bi bi-pencil-square"></i> My correction requests</div>
+                <div class="card-body py-1">
+                    <ul class="list-plain">
+                        @foreach (var c in corrections)
+                        {
+                            <li class="d-block">
+                                <div class="d-flex justify-content-between"><strong>@Ui.Date(c.Date)</strong><span class="badge @(c.Status switch { RequestStatus.Approved => "text-bg-success", RequestStatus.Rejected => "text-bg-danger", RequestStatus.Pending => "text-bg-warning", _ => "text-bg-secondary" })">@c.Status</span></div>
+                                <div class="small text-muted">@(c.CheckIn?.ToString("HH:mm") ?? "—") – @(c.CheckOut?.ToString("HH:mm") ?? "—") · @c.Reason</div>
+                                @if (c.DecisionNote is not null) { <div class="small">“@c.DecisionNote” — @c.DecidedBy</div> }
+                            </li>
+                        }
+                    </ul>
+                    @if (corrections.Count == 0) { <div class="empty">None yet. Forgot to check out? Request a correction.</div> }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@if (Model.SelfService)
+{
+    <div class="modal fade" id="fixModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form asp-controller="Me" asp-action="Regularize" method="post" class="modal-content">
+                <div class="modal-header"><h5 class="modal-title">Request an attendance correction</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body row g-2">
+                    <div class="col-12"><label class="form-label req" for="rdate">Date</label><input id="rdate" name="date" type="date" max="@today.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                    <div class="col-6"><label class="form-label" for="checkIn">Actual check-in</label><input id="checkIn" name="checkIn" type="time" class="form-control" /></div>
+                    <div class="col-6"><label class="form-label" for="checkOut">Actual check-out</label><input id="checkOut" name="checkOut" type="time" class="form-control" /></div>
+                    <div class="col-12"><label class="form-label req" for="reason">Reason</label><input id="reason" name="reason" class="form-control" required placeholder="e.g. Forgot to check out" /></div>
+                    <div class="col-12 form-text">Your manager approves it, then the day is recalculated.</div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Send</button></div>
+            </form>
+        </div>
+    </div>
+}
+else
+{
+    <div class="modal fade" id="punchModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form asp-controller="Attendance" asp-action="AddPunch" method="post" class="modal-content">
+                <input type="hidden" name="employeeId" value="@e.Id" />
+                <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                <div class="modal-header"><h5 class="modal-title">Manual punch for @e.FullName</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body row g-2">
+                    <div class="col-5"><label class="form-label req" for="pdate">Date</label><input id="pdate" name="date" type="date" max="@today.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                    <div class="col-4"><label class="form-label req" for="ptime">Time</label><input id="ptime" name="time" type="time" class="form-control" required /></div>
+                    <div class="col-3"><label class="form-label" for="direction">Type</label><select id="direction" name="direction" class="form-select"><option value="1">In</option><option value="2">Out</option></select></div>
+                    <div class="col-12"><label class="form-label req" for="note">Reason</label><input id="note" name="note" class="form-control" required /></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Add punch</button></div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    @if (Model.SelfService)
+    {
+        <script>
+            (() => {
+                const btn = document.getElementById("punchBtn");
+                if (!btn) return;
+                const status = document.getElementById("geoStatus");
+                const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+                btn.addEventListener("click", () => {
+                    if (!navigator.geolocation) { status.textContent = "This browser can't share your location."; return; }
+                    btn.disabled = true;
+                    status.textContent = "Getting your location…";
+                    navigator.geolocation.getCurrentPosition(async pos => {
+                        const res = await fetch("@Url.Action("Punch", "Me")", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "RequestVerificationToken": token },
+                            body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyMeters: pos.coords.accuracy, isMockLocation: false })
+                        });
+                        const body = await res.json().catch(() => ({}));
+                        status.textContent = body.message || body.error || "Something went wrong.";
+                        if (res.ok) setTimeout(() => location.reload(), 900); else btn.disabled = false;
+                    }, err => {
+                        status.textContent = err.code === 1 ? "Location permission was denied. Allow it in the browser to check in." : "Couldn't get your location. Try again.";
+                        btn.disabled = false;
+                    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+                });
+            })();
+        </script>
+    }
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.PayslipsPage"
+               x:DataType="pages:PayslipsPage"
+               x:Name="page"
+               Title="My payslips"
+               BackgroundColor="#F5F7FB">
+    <RefreshView x:Name="Refresh" Refreshing="OnRefreshing" RefreshColor="{StaticResource Primary}" Padding="16,12,16,0">
+        <CollectionView ItemsSource="{Binding Rows}" SelectionMode="Single" SelectionChanged="OnSelected">
+            <CollectionView.EmptyView>
+                <VerticalStackLayout Margin="0,60" Spacing="6">
+                    <Label Text="No payslips yet" FontAttributes="Bold" TextColor="#334155" HorizontalOptions="Center" />
+                    <Label Text="They appear here once payroll is approved." TextColor="#94A3B8" HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="pages:PayslipRow">
+                    <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16" Margin="0,0,0,10">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                            <Label Text="{Binding Month}" FontSize="17" FontAttributes="Bold" TextColor="#0F172A" />
+                            <Label Grid.Column="1" Grid.RowSpan="2" Text="🔒 ›" FontSize="17" TextColor="#94A3B8" VerticalOptions="Center" />
+                            <Label Grid.Row="1" Text="{Binding Paid}" FontSize="12" TextColor="#64748B" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </RefreshView>
+</pages:AppPage>

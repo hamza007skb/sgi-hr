@@ -1,0 +1,45 @@
+@model List<Hrms.Web.Controllers.PlatformController.CompanyRow>
+@{
+    ViewData["Title"] = "Companies";
+}
+<div class="page-head">
+    <div><h1>Client companies</h1><p>@Model.Count companies · @Model.Sum(r => r.Employees) employees across the platform</p></div>
+    @if (Access.Can(Permissions.PlatformCompaniesManage)) { <a class="btn btn-primary" asp-action="Create"><i class="bi bi-plus-lg me-1"></i> New company</a> }
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Company</th><th>Code</th><th>Country</th><th>Currency</th><th class="text-end">Employees</th><th class="text-end">Logins</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var c = r.Company;
+                var pct = c.MaxEmployees == 0 ? 0 : 100 * r.Employees / c.MaxEmployees;
+                <tr>
+                    <td><div class="person-name">@c.Name</div><div class="person-sub">Since @Ui.Date(c.CreatedAtUtc)</div></td>
+                    <td><code>@c.Code</code></td>
+                    <td>@c.Country</td>
+                    <td>@c.CurrencyCode</td>
+                    <td class="text-end"><span class="@(pct >= 90 ? "text-danger fw-semibold" : "")">@r.Employees</span> <span class="text-muted">/ @c.MaxEmployees</span></td>
+                    <td class="text-end">@r.Users</td>
+                    <td>@if (c.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Suspended</span> }</td>
+                    <td class="text-end text-nowrap">
+                        @if (Access.Can(Permissions.PlatformSupport))
+                        {
+                            <form asp-action="Enter" asp-route-id="@c.Id" method="post" class="d-inline">
+                                <button class="btn btn-sm btn-outline-primary" title="Open this company as its administrator"><i class="bi bi-box-arrow-in-right"></i> Open</button>
+                            </form>
+                        }
+                        @if (Access.Can(Permissions.PlatformAccess))
+                        {
+                            <a class="btn btn-sm btn-light" asp-controller="Users" asp-action="Index" asp-route-companyId="@c.Id" title="Logins, roles and permissions"><i class="bi bi-shield-lock"></i></a>
+                        }
+                        <a class="btn btn-sm btn-light" asp-action="Edit" asp-route-id="@c.Id"><i class="bi bi-pencil"></i></a>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-buildings"></i>No companies yet. Create the first one.</div> }
+    </div>
+</div>

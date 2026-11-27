@@ -1,0 +1,89 @@
+@model ImprovementPlan
+@{
+    ViewData["Title"] = "Improvement plan";
+    bool manages = ViewBag.Manages;
+    var e = Model.Employee!;
+    var isSelf = User.EmployeeId() == Model.EmployeeId;
+}
+<a class="back-link" href="@(isSelf ? Url.Action("Index") : manages ? Url.Action("Team", new { employeeId = e.Id }) : Url.Action("Plans", "Performance"))"><i class="bi bi-arrow-left"></i> Back</a>
+<div class="page-head">
+    <div><h1>Performance improvement plan</h1>
+        <p class="person mt-2">@Html.Avatar(e, "avatar-sm")<span><span class="person-name">@e.FullName</span> <span class="person-sub">@(e.Designation?.Title) · run by @(Model.Manager?.FullName ?? "HR") · @Ui.Date(Model.StartDate) – @Ui.Date(Model.EndDate)</span></span></p></div>
+    <div class="d-flex gap-2"><span class="badge @PerfUi.PlanBadge(Model.Status) fs-6 align-self-center">@Model.Status.Humanize()</span>
+        @if (manages && Model.IsOpen) { <a class="btn btn-light border" asp-action="EditPlan" asp-route-id="@Model.Id"><i class="bi bi-pencil me-1"></i>Edit</a> }
+        <button class="btn btn-light border" onclick="window.print()"><i class="bi bi-printer"></i></button></div>
+</div>
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card mb-3"><div class="card-header"><i class="bi bi-exclamation-triangle"></i> The concern</div><div class="card-body" style="white-space:pre-line">@Model.Concerns</div></div>
+        <div class="card mb-3"><div class="card-header"><i class="bi bi-check2-square"></i> What success looks like</div><div class="card-body">
+            <ul class="mb-0">@foreach (var line in Model.Objectives.Split('\n', StringSplitOptions.RemoveEmptyEntries)) { <li>@line.Trim()</li> }</ul></div></div>
+        @if (Model.Support is not null) { <div class="card mb-3"><div class="card-header"><i class="bi bi-hand-thumbs-up"></i> Support provided</div><div class="card-body" style="white-space:pre-line">@Model.Support</div></div> }
+        @if (Model.Appraisal is not null) { <div class="small text-muted mb-3">Follows the <a asp-action="Appraisal" asp-route-id="@Model.AppraisalId">@Model.Appraisal.AppraisalCycle?.Name appraisal</a>.</div> }
+        @if (Model.Outcome is not null) { <div class="card mb-3 border-dark"><div class="card-header"><i class="bi bi-flag"></i> Outcome</div><div class="card-body" style="white-space:pre-line">@Model.Outcome</div></div> }
+    </div>
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person-check"></i> Employee's acknowledgement</div>
+            <div class="card-body small">
+                @if (Model.AcknowledgedAtUtc is not null)
+                {
+                    <div>Acknowledged @Ui.Date(Model.AcknowledgedAtUtc).</div>
+                    @if (Model.EmployeeResponse is not null) { <blockquote class="mt-2 mb-0 border-start ps-2">@Model.EmployeeResponse</blockquote> }
+                }
+                else if (isSelf)
+                {
+                    <form asp-action="AcknowledgePlan" asp-route-id="@Model.Id" method="post">
+                        <p>Acknowledging means you've read the plan; it doesn't mean you agree with everything in it. Add any comments below.</p>
+                        <textarea name="response" class="form-control mb-2" rows="3" maxlength="2000" placeholder="Your comments (optional)"></textarea>
+                        <button class="btn btn-primary btn-sm">I've read this plan</button>
+                    </form>
+                }
+                else { <span class="text-muted">Not acknowledged yet.</span> }
+            </div>
+        </div>
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-calendar-check"></i> Progress reviews</div>
+            <div class="card-body small">
+                @if (manages && Model.IsOpen)
+                {
+                    <form asp-action="PlanReview" asp-route-id="@Model.Id" method="post" class="mb-3">
+                        <div class="d-flex gap-2 mb-2"><input type="date" name="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /><select name="progress" class="form-select form-select-sm" asp-items="Ui.EnumOptions<GoalHealth>(GoalHealth.OnTrack)"></select></div>
+                        <textarea name="note" class="form-control form-control-sm mb-2" rows="2" maxlength="2000" placeholder="What was discussed and agreed" required></textarea>
+                        <button class="btn btn-sm btn-primary">Record review</button>
+                    </form>
+                }
+                <ul class="list-plain">
+                    @foreach (var r in Model.Reviews)
+                    {
+                        <li class="mb-2"><span class="badge @PerfUi.HealthBadge(r.Progress)">@r.Progress.Humanize()</span> <strong>@Ui.Date(r.Date)</strong> <span class="text-muted">· @r.RecordedBy</span><div style="white-space:pre-line">@r.Note</div></li>
+                    }
+                    @if (Model.Reviews.Count == 0) { <li class="text-muted">No reviews recorded yet.</li> }
+                </ul>
+            </div>
+        </div>
+        @if (manages && Model.IsOpen)
+        {
+            <form asp-action="ClosePlan" asp-route-id="@Model.Id" method="post" class="card">
+                <div class="card-header"><i class="bi bi-flag"></i> Close or extend</div>
+                <div class="card-body small">
+                    <select name="status" class="form-select form-select-sm mb-2" id="planStatus">
+                        <option value="@((int)PlanStatus.Successful)">Completed successfully</option>
+                        <option value="@((int)PlanStatus.Unsuccessful)">Not successful</option>
+                        <option value="@((int)PlanStatus.Extended)">Extend</option>
+                        <option value="@((int)PlanStatus.Cancelled)">Cancel</option>
+                    </select>
+                    <input type="date" name="extendTo" class="form-control form-control-sm mb-2" id="extendTo" style="display:none" value="@Model.EndDate.AddDays(30).ToString("yyyy-MM-dd")" />
+                    <textarea name="outcome" class="form-control form-control-sm mb-2" rows="2" maxlength="2000" placeholder="The outcome and what happens next"></textarea>
+                    <button class="btn btn-sm btn-dark" data-confirm="Record this outcome?">Save</button>
+                </div>
+            </form>
+        }
+    </div>
+</div>
+@section Scripts {
+<script>
+    const s = document.getElementById("planStatus");
+    if (s) s.addEventListener("change", () => document.getElementById("extendTo").style.display = s.value === "@((int)PlanStatus.Extended)" ? "" : "none");
+</script>
+}

@@ -1,0 +1,116 @@
+@model Hrms.Web.Services.Employees.ImportPreview
+@{
+    ViewData["Title"] = "Check the import";
+    var token = ViewBag.Token as string;
+    var fileName = ViewBag.FileName as string;
+    var existing = Model.Rows.Count(r => r.Exists);
+    var withProblems = Model.Rows.Count(r => !r.Exists && r.Errors.Count > 0);
+    var showSalary = Model.Rows.Any(r => r.Gross is not null || r.Stage is not null);
+    var showManager = Model.Rows.Any(r => r.ReportsTo is not null);
+}
+<div class="page-head">
+    <div><h1>Check the import</h1><p>@fileName · @Model.Rows.Count row@(Model.Rows.Count == 1 ? "" : "s") read. Nothing has been saved yet.</p></div>
+    <div><a class="btn btn-light border" asp-action="Import"><i class="bi bi-arrow-left me-1"></i>Upload a different file</a></div>
+</div>
+
+@foreach (var problem in Model.FileErrors)
+{
+    <div class="alert alert-danger"><i class="bi bi-x-octagon me-1"></i>@problem</div>
+}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <span class="badge rounded-pill text-bg-success fs-6 fw-normal px-3"><i class="bi bi-person-plus me-1"></i>@Model.ToAdd to add</span>
+    @if (existing > 0) { <span class="badge rounded-pill text-bg-secondary fs-6 fw-normal px-3" title="Their employee code is already in HRMS">@existing already in HRMS, skipped</span> }
+    @if (withProblems > 0) { <span class="badge rounded-pill text-bg-danger fs-6 fw-normal px-3">@withProblems with problems, skipped</span> }
+</div>
+
+@if (Model.NewDepartments.Count > 0 || Model.NewDesignations.Count > 0)
+{
+    <div class="alert alert-info small">
+        <i class="bi bi-plus-circle me-1"></i>The import will also create
+        @if (Model.NewDepartments.Count > 0) { <span><strong>@Model.NewDepartments.Count department@(Model.NewDepartments.Count == 1 ? "" : "s")</strong> (@string.Join(", ", Model.NewDepartments))</span> }
+        @if (Model.NewDepartments.Count > 0 && Model.NewDesignations.Count > 0) { <span> and </span> }
+        @if (Model.NewDesignations.Count > 0) { <span><strong>@Model.NewDesignations.Count designation@(Model.NewDesignations.Count == 1 ? "" : "s")</strong> (@string.Join(", ", Model.NewDesignations))</span> }.
+        Check the spelling: a typo here becomes a new one.
+    </div>
+}
+@if (Model.ManagersLeftBlank > 0)
+{
+    <div class="alert alert-warning small">
+        <i class="bi bi-person-exclamation me-1"></i><strong>@Model.ManagersLeftBlank employee@(Model.ManagersLeftBlank == 1 ? "" : "s")</strong>
+        will be added without a manager: their Reports to couldn't be matched (see the notes below). They're still imported;
+        choose the manager on each employee's page afterwards, or fix the name and upload again before importing.
+    </div>
+}
+@if (Model.IgnoredColumns.Count > 0)
+{
+    <div class="alert alert-light border small"><i class="bi bi-eye-slash me-1"></i>Columns ignored: @string.Join(", ", Model.IgnoredColumns)</div>
+}
+
+@if (Model.CanImport && token is not null)
+{
+    <form asp-action="ImportConfirm" method="post" class="card mb-3 border-primary-subtle">
+        <input type="hidden" name="token" value="@token" />
+        <input type="hidden" name="fileName" value="@fileName" />
+        <input type="hidden" name="createMissing" value="@(Model.CreateMissing ? "true" : "false")" />
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <div class="fw-semibold">Ready to add @Model.ToAdd employee@(Model.ToAdd == 1 ? "" : "s").</div>
+                <div class="small text-muted">@(existing + withProblems > 0 ? "Rows marked skipped are left out; fix them and upload the file again later." : "Every row passed the checks.")</div>
+            </div>
+            <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Import @Model.ToAdd employee@(Model.ToAdd == 1 ? "" : "s")</button>
+        </div>
+    </form>
+}
+
+@if (Model.Rows.Count > 0)
+{
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                    <tr><th class="text-end">Row</th><th>Code</th><th>Name</th><th>Department</th><th>Designation</th><th>Joined</th>
+                        @if (showManager) { <th>Reports to</th> }
+                        @if (showSalary) { <th class="text-end">Salary</th> }
+                        <th>Result</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Model.Rows.OrderBy(r => r.Ok).ThenBy(r => r.Exists).ThenBy(r => r.RowNumber))
+                    {
+                        <tr class="@(r.Exists ? "text-muted" : r.Ok ? "" : "table-danger")">
+                            <td class="text-end text-muted">@r.RowNumber</td>
+                            <td class="font-monospace small">@(r.Form.EmployeeCode ?? "auto")</td>
+                            <td class="fw-semibold">@r.Name</td>
+                            <td>@r.Department</td>
+                            <td>@r.Designation</td>
+                            <td class="text-nowrap">@Ui.Date(r.Form.DateOfJoining)</td>
+                            @if (showManager)
+                            {
+                                <td class="small">
+                                    @if (r.ManagerName is not null) { @r.ManagerName }
+                                    else if (r.ReportsTo is not null && r.Ok) { <span class="text-warning-emphasis" title="'@r.ReportsTo' couldn't be matched"><i class="bi bi-exclamation-triangle me-1"></i>blank</span> }
+                                </td>
+                            }
+                            @if (showSalary)
+                            {
+                                <td class="text-end text-nowrap">@(r.Stage is { } st ? $"Stage {st}" : r.Gross is { } g ? Ui.Money(g) : "")</td>
+                            }
+                            <td>
+                                @if (r.Exists) { <span>Already in HRMS: skipped</span> }
+                                else if (r.Ok)
+                                {
+                                    <span class="text-success"><i class="bi bi-check-circle me-1"></i>Ready</span>
+                                    @foreach (var n in r.Notes) { <div class="small text-muted">@n</div> }
+                                }
+                                else
+                                {
+                                    <ul class="mb-0 ps-3 small">@foreach (var e in r.Errors) { <li>@e</li> }</ul>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

@@ -1,0 +1,15 @@
+@{
+    var c = ViewContext.RouteData.Values["controller"]?.ToString();
+    var a = ViewContext.RouteData.Values["action"]?.ToString();
+    string On(bool active) => active ? "active" : "";
+    var inSetup = c == "PerformanceSetup";
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    <li class="nav-item"><a class="nav-link text-nowrap @On(c == "Performance" && a is "Index" or "Cycle" or "EditCycle" or "Calibration")" asp-controller="Performance" asp-action="Index"><i class="bi bi-arrow-repeat me-1"></i>Review cycles</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(c == "Performance" && a is "Goals" or "EditOrgGoal")" asp-controller="Performance" asp-action="Goals"><i class="bi bi-bullseye me-1"></i>Goals</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(c == "Performance" && a is "Plans")" asp-controller="Performance" asp-action="Plans"><i class="bi bi-life-preserver me-1"></i>Improvement plans</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(inSetup && a == "Index")" asp-controller="PerformanceSetup" asp-action="Index"><i class="bi bi-star-half me-1"></i>Rating scale</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(inSetup && a is "Kpis" or "EditKpi")" asp-controller="PerformanceSetup" asp-action="Kpis"><i class="bi bi-speedometer2 me-1"></i>KPIs</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(inSetup && a is "Competencies" or "EditCompetency")" asp-controller="PerformanceSetup" asp-action="Competencies"><i class="bi bi-person-check me-1"></i>Competencies</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(inSetup && a is "Templates" or "EditTemplate")" asp-controller="PerformanceSetup" asp-action="Templates"><i class="bi bi-ui-checks me-1"></i>Appraisal forms</a></li>
+</ul>

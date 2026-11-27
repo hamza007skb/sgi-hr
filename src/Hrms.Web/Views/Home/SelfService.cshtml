@@ -1,0 +1,300 @@
+@model Hrms.Web.Services.SelfService.MyDashboard?
+@using Hrms.Web.Services.SelfService
+@using Hrms.Core.Contracts
+@{
+    ViewData["Title"] = "My dashboard";
+}
+@if (Model is null)
+{
+    <div class="page-head"><div><h1>Hello, @User.DisplayName().Split(' ')[0]</h1><p>@User.CompanyName()</p></div></div>
+    <div class="card"><div class="card-body empty"><i class="bi bi-person-exclamation"></i>Your login isn't linked to an employee record yet. Ask HR to link it.</div></div>
+}
+else
+{
+    var e = Model.Employee;
+    var cur = Model.Currency;
+    string M(decimal v) => $"{cur} {Ui.Money(v)}";
+    string Days(decimal d) => d.ToString("0.#");
+    var counted = Model.Counted.ToList();
+    var allowance = counted.Sum(b => b.Entitled + b.Adjustments);
+
+    (string Css, string Label) Pill(AttendanceDay d) => d.Status switch
+    {
+        AttendanceStatus.Present when d.IsLate => ("pill-amber", "Late"),
+        AttendanceStatus.Present => ("pill-green", "Present"),
+        AttendanceStatus.HalfDay => ("pill-amber", "Half day"),
+        AttendanceStatus.Absent => ("pill-red", "Absent"),
+        AttendanceStatus.OnLeave => ("pill-indigo", d.LeaveType?.Name ?? "On leave"),
+        AttendanceStatus.Holiday => ("pill-purple", d.HolidayName ?? "Holiday"),
+        AttendanceStatus.MissingPunch => ("pill-amber", "Missing punch"),
+        AttendanceStatus.InProgress when d.PunchCount > 0 => (d.IsLate ? "pill-amber" : "pill-sky", d.IsLate ? "At work, late" : "At work"),
+        AttendanceStatus.InProgress => ("pill-grey", "Not in yet"),
+        _ => ("pill-grey", d.Status.Humanize())
+    };
+    string RequestPill(RequestStatus s) => s switch
+    {
+        RequestStatus.Approved => "pill-green", RequestStatus.Pending => "pill-amber", RequestStatus.Rejected => "pill-red", _ => "pill-grey"
+    };
+    string LeaveIcon(string name) => name.ToLowerInvariant() switch
+    {
+        var n when n.Contains("medical") || n.Contains("sick") => "bi-heart-pulse",
+        var n when n.Contains("casual") => "bi-cup-hot",
+        var n when n.Contains("annual") || n.Contains("earned") || n.Contains("privilege") => "bi-sun",
+        var n when n.Contains("maternity") || n.Contains("paternity") => "bi-balloon-heart",
+        _ => "bi-calendar-event"
+    };
+
+    var first = Model.CalendarMonth;
+    var lead = ((int)first.DayOfWeek + 6) % 7; // Monday-first, like the other calendars
+    var dim = DateTime.DaysInMonth(first.Year, first.Month);
+    var path = Context.Request.Path;
+
+    <div class="my-dash">
+        <div class="card md-welcome mb-3">
+            <div class="card-body">
+                <button type="button" class="md-photo" data-bs-toggle="modal" data-bs-target="#photoModal" title="@(e.PhotoPath is null ? "Add your photo" : "Change your photo")" aria-label="@(e.PhotoPath is null ? "Add your photo" : "Change your photo")">
+                    @Html.Avatar(e, "avatar-lg")<span class="md-photo-cam"><i class="bi bi-camera-fill"></i></span>
+                </button>
+                <div class="flex-grow-1 min-w-0">
+                    <h1>Welcome, @e.FullName</h1>
+                    <div class="md-facts">
+                        <span>Employee ID: <b>@e.EmployeeCode</b></span>
+                        @if (e.Department is not null) { <span>Department: <b>@e.Department.Name</b></span> }
+                        @if (e.Designation is not null) { <span>Designation: <b>@e.Designation.Title</b></span> }
+                        @if (e.Branch is not null) { <span>Branch: <b>@e.Branch.Name</b></span> }
+                    </div>
+                </div>
+                <div class="md-today"><i class="bi bi-calendar3"></i><div><div class="small text-muted">Today</div><div class="fw-semibold">@Model.Today.ToString("ddd, dd MMM yyyy")</div></div></div>
+            </div>
+        </div>
+
+        @{ var celebrations = new Hrms.Web.Services.SelfService.CelebrationBanners(Model.Celebrations, Model.CompanyName, e.Id, Model.Today); }
+        <partial name="_Celebrations" model="celebrations" />
+
+        <div class="md-tiles mb-3">
+            <a class="md-tile t-green" asp-controller="Me" asp-action="Leave">
+                <div class="md-tile-head"><span class="md-icon"><i class="bi bi-calendar2-check"></i></span><div><div class="md-tile-title">Leave balance</div><div class="md-tile-sub">@(counted.Count switch { 0 => "No leave types", <= 2 => string.Join(" + ", counted.Select(b => b.LeaveType)), _ => $"All {counted.Count} leave types" })</div></div></div>
+                <div class="md-split">
+                    <div><b>@Days(counted.Sum(b => b.Available))</b><span>Available</span></div>
+                    <div><b>@Days(counted.Sum(b => b.Used))</b><span>Used</span></div>
+                    <div><b>@Days(allowance)</b><span>Total</span></div>
+                </div>
+            </a>
+            <a class="md-tile t-blue" asp-controller="Me" asp-action="Loans">
+                <div class="md-tile-head"><span class="md-icon"><i class="bi bi-wallet2"></i></span><div class="md-tile-title">Salary loan balance</div></div>
+                <div class="md-amount">@M(Model.SalaryLoans)</div>
+                <div class="md-tile-foot">@(Model.SalaryLoans > 0 ? "Outstanding" : "Nothing outstanding")</div>
+            </a>
+            @if (Model.ProvidentFund is not null || Model.ProvidentFundLoans > 0)
+            {
+                <a class="md-tile t-purple" asp-controller="Me" asp-action="Loans">
+                    <div class="md-tile-head"><span class="md-icon"><i class="bi bi-bank"></i></span><div class="md-tile-title">PF loan balance</div></div>
+                    <div class="md-amount">@M(Model.ProvidentFundLoans)</div>
+                    <div class="md-tile-foot">@(Model.ProvidentFundLoans > 0 ? "Outstanding" : "Nothing outstanding")</div>
+                </a>
+            }
+            @if (Model.ProvidentFund is { } pfTile)
+            {
+                <a class="md-tile t-orange" asp-controller="Me" asp-action="ProvidentFund">
+                    <div class="md-tile-head"><span class="md-icon"><i class="bi bi-safe2"></i></span><div class="md-tile-title">Provident fund balance</div></div>
+                    <div class="md-amount">@M(pfTile.Balance)</div>
+                    <div class="md-tile-foot">Accumulated</div>
+                </a>
+            }
+            @if (Model.Salary is { } payTile)
+            {
+                <a class="md-tile t-teal" asp-controller="Me" asp-action="Payslips">
+                    <div class="md-tile-head"><span class="md-icon"><i class="bi bi-cash-stack"></i></span><div class="md-tile-title">@Model.Today.ToString("MMMM") salary</div></div>
+                    <div class="md-amount">@M(payTile.NetPay)</div>
+                    <div class="md-tile-foot">Estimated net</div>
+                </a>
+            }
+        </div>
+
+        <div class="row g-3">
+            <div class="col-xl-4 col-lg-6">
+                <div class="card mb-3">
+                    <div class="card-header justify-content-between"><span><i class="bi bi-calendar2-week"></i> Leave</span><a class="small" asp-controller="Me" asp-action="Leave">Apply or view details <i class="bi bi-chevron-right"></i></a></div>
+                    <div class="card-body">
+                        @{ var firstOptional = Model.Balances.FirstOrDefault(x => x.Optional); }
+                        @foreach (var b in Model.Balances)
+                        {
+                            if (ReferenceEquals(b, firstOptional))
+                            {
+                                <div class="md-leave-group">Optional leave <span>not in the leave balance total</span></div>
+                            }
+                            var total = b.Entitled + b.Adjustments;
+                            var pct = b.Unlimited || total <= 0 ? 0 : (int)Math.Clamp(Math.Round(100 * b.Available / total), 0, 100);
+                            <div class="md-leave">
+                                <span class="md-leave-icon" style="--c:@b.Color"><i class="bi @LeaveIcon(b.LeaveType)"></i></span>
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold text-dark">@b.LeaveType</div>
+                                    @if (b.Unlimited)
+                                    {
+                                        <div class="small text-muted">No yearly limit · used @Days(b.Used)</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="small text-muted">Available <b class="text-dark">@Days(b.Available)</b> · Used <b class="text-dark">@Days(b.Used)</b>@(b.Pending > 0 ? $" · Waiting {Days(b.Pending)}" : "") · Total <b class="text-dark">@Days(total)</b></div>
+                                        <div class="md-progress mt-2"><div class="md-track"><div style="width:@pct%;background:@b.Color"></div></div><span>@pct%</span></div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (Model.Balances.Count == 0) { <div class="empty"><i class="bi bi-calendar2-x"></i>No leave types are set up yet.</div> }
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header justify-content-between">
+                        <span><i class="bi bi-calendar3"></i> Leave calendar</span>
+                        <span class="d-flex align-items-center gap-1 small">
+                            <a class="btn btn-sm btn-light border py-0" href="@path?month=@first.AddMonths(-1).ToString("yyyy-MM")" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a>
+                            <span class="px-1 fw-semibold">@first.ToString("MMMM yyyy")</span>
+                            <a class="btn btn-sm btn-light border py-0" href="@path?month=@first.AddMonths(1).ToString("yyyy-MM")" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="md-cal">
+                            @foreach (var dow in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) { <div class="dow">@dow</div> }
+                            @for (var i = 0; i < lead; i++) { <div></div> }
+                            @for (var day = 1; day <= dim; day++)
+                            {
+                                var date = new DateOnly(first.Year, first.Month, day);
+                                var marked = Model.Calendar.TryGetValue(date, out var mark);
+                                var css = !marked ? "" : mark.Mark switch
+                                {
+                                    CalendarMarkKind.Leave => "c-leave", CalendarMarkKind.PendingLeave => "c-pending", CalendarMarkKind.Absent => "c-absent",
+                                    CalendarMarkKind.Holiday => "c-holiday", _ => "c-off"
+                                };
+                                <div class="md-day @css @(date == Model.Today ? "c-today" : "")" title="@(marked ? $"{date:ddd d MMM}: {mark.Title}" : date.ToString("ddd d MMM"))">@day</div>
+                            }
+                        </div>
+                        <div class="legend mt-3">
+                            <span><i class="md-dot c-leave"></i>Leave</span><span><i class="md-dot c-pending"></i>Waiting for approval</span>
+                            <span><i class="md-dot c-absent"></i>Absent</span><span><i class="md-dot c-holiday"></i>Holiday</span><span><i class="md-dot c-today"></i>Today</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-4 col-lg-6">
+                <div class="card mb-3">
+                    <div class="card-header justify-content-between"><span><i class="bi bi-fingerprint"></i> Attendance this month</span><span class="small text-muted">@Model.Today.ToString("MMMM yyyy")</span></div>
+                    <div class="card-body">
+                        <div class="md-mini mb-3">
+                            <div class="m-green"><i class="bi bi-person-check"></i><b>@Model.Present</b><span>Present</span></div>
+                            <div class="m-red"><i class="bi bi-x-circle"></i><b>@Model.Absent</b><span>Absent</span></div>
+                            <div class="m-amber"><i class="bi bi-alarm"></i><b>@Model.Late</b><span>Late</span></div>
+                            <div class="m-purple"><i class="bi bi-airplane"></i><b>@Days(Model.OnLeave)</b><span>On leave</span></div>
+                        </div>
+                        <div class="fw-semibold text-dark mb-2">Recent days</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm md-table mb-2">
+                                <thead><tr><th>Date</th><th>In / Out</th><th class="text-end">Status</th></tr></thead>
+                                <tbody>
+                                    @foreach (var d in Model.RecentDays)
+                                    {
+                                        var (pcss, plabel) = Pill(d);
+                                        <tr>
+                                            <td>@d.Date.ToString("ddd dd MMM")</td>
+                                            <td>@(d.FirstIn is null ? "—" : $"{AttendanceUi.Time(d.FirstIn)} – {AttendanceUi.Time(d.LastOut)}")</td>
+                                            <td class="text-end"><span class="md-pill @pcss">@plabel</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (Model.RecentDays.Count == 0) { <div class="text-muted small mb-2">No attendance recorded yet.</div> }
+                        <div class="text-end"><a class="small" asp-controller="Me" asp-action="Attendance">View full attendance <i class="bi bi-arrow-right"></i></a></div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header justify-content-between"><span><i class="bi bi-journal-text"></i> Recent leave requests</span><a class="small" asp-controller="Me" asp-action="Leave">View all <i class="bi bi-chevron-right"></i></a></div>
+                    <div class="card-body">
+                        @if (Model.RecentLeave.Count == 0)
+                        {
+                            <div class="empty"><i class="bi bi-calendar2-heart"></i>No leave requests yet.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-sm md-table mb-0">
+                                    <thead><tr><th>Type</th><th>From</th><th>To</th><th class="text-end">Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var r in Model.RecentLeave)
+                                        {
+                                            <tr>
+                                                <td>@r.LeaveType?.Name<div class="small text-muted">@Days(r.Days) day@(r.Days == 1 ? "" : "s")</div></td>
+                                                <td>@r.FromDate.ToString("dd MMM yyyy")</td>
+                                                <td>@r.ToDate.ToString("dd MMM yyyy")</td>
+                                                <td class="text-end"><span class="md-pill @RequestPill(r.Status)">@r.Status.Humanize()</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-4 col-lg-12">
+                <div class="row g-3">
+                    @if (Model.ProvidentFund is { } pf)
+                    {
+                        <div class="col-xl-12 col-lg-6">
+                            <div class="card h-100">
+                                <div class="card-header justify-content-between"><span><i class="bi bi-safe2"></i> Provident fund</span><a class="small" asp-controller="Me" asp-action="ProvidentFund">Statement <i class="bi bi-chevron-right"></i></a></div>
+                                <div class="card-body">
+                                    <div class="md-hero h-green mb-3"><div class="md-hero-amount">@M(pf.Balance)</div><div>Total provident fund balance</div></div>
+                                    <dl class="md-rows">
+                                        <dt>Your contributions</dt><dd>@M(pf.Employee)</dd>
+                                        <dt>Company contributions</dt><dd>@M(pf.Employer)</dd>
+                                        @if (pf.Profit != 0) { <dt>Profit</dt><dd>@M(pf.Profit)</dd> }
+                                        @if (pf.Withdrawal != 0) { <dt>Withdrawals</dt><dd>− @M(pf.Withdrawal)</dd> }
+                                        @if (pf.Loan != 0 || pf.Markup != 0) { <dt>Loans taken (less repaid)</dt><dd>− @M(pf.Loan - pf.LoanRepayment + pf.Markup)</dd> }
+                                        <dt>PF loan outstanding</dt><dd>@M(Model.ProvidentFundLoans)</dd>
+                                    </dl>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    <div class="@(Model.ProvidentFund is null ? "col-12" : "col-xl-12 col-lg-6")">
+                        <div class="card h-100">
+                            <div class="card-header justify-content-between"><span><i class="bi bi-cash-stack"></i> @Model.Today.ToString("MMMM") salary</span><a class="small" asp-controller="Me" asp-action="Payslips">My payslips <i class="bi bi-chevron-right"></i></a></div>
+                            <div class="card-body">
+                                @if (Model.Salary is { } pay)
+                                {
+                                    var earnings = pay.Lines.Where(l => l.Kind == ComponentKind.Earning && l.Amount != 0).OrderBy(l => l.DisplayOrder).ToList();
+                                    var deductions = pay.Lines.Where(l => l.Kind == ComponentKind.Deduction && l.Amount != 0).OrderBy(l => l.DisplayOrder).ToList();
+                                    <div class="md-hero h-indigo mb-3 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                                        <div><div class="md-hero-amount">@M(pay.NetPay)</div><div>Estimated take-home</div></div>
+                                        <span class="md-pill pill-indigo">@(e.StopSalary ? "Salary on hold" : "Upcoming payroll")</span>
+                                    </div>
+                                    <dl class="md-rows">
+                                        @foreach (var l in earnings) { <dt>@l.Name</dt><dd>@M(l.Amount)</dd> }
+                                        <dt class="md-total">Gross salary</dt><dd class="md-total">@M(pay.TotalEarnings)</dd>
+                                        @foreach (var l in deductions) { <dt>@l.Name</dt><dd>− @M(l.Amount)</dd> }
+                                    </dl>
+                                    <div class="md-net"><span>Estimated net payable</span><b>@M(pay.NetPay)</b></div>
+                                    <div class="small text-muted mt-2">A full month at your current salary, with your loan instalments. Leave without pay, absences, late penalties and one-off amounts can change the final figure on your payslip.</div>
+                                }
+                                else
+                                {
+                                    <div class="empty"><i class="bi bi-receipt"></i>@(Model.SalaryError is null ? "No salary is set for you yet." : "Your salary estimate isn't available right now.") Your payslips are under <a asp-controller="Me" asp-action="Payslips">My payslips</a>.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-privacy mt-3"><i class="bi bi-shield-lock"></i><div><b>Your records only.</b> This page shows your own leave, attendance, salary, loans and provident fund, and only you can open it.</div></div>
+    </div>
+    var photoForm = new PhotoModalModel(Url.Action("Photo", "Me", new { returnUrl = $"{Context.Request.PathBase}{path}{Context.Request.QueryString}" })!, e.PhotoPath is not null,
+        e.PhotoPath is null ? "Add your photo" : "Change your photo");
+    <partial name="_PhotoModal" model="photoForm" />
+}

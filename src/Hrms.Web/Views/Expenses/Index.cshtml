@@ -1,0 +1,86 @@
+@using Hrms.Web.Services.Expenses
+@using Hrms.Web.Controllers
+@model List<EmployeeMonth>
+@{
+    int year = ViewBag.Year, month = ViewBag.Month, unpaidCount = ViewBag.Unpaid;
+    var first = new DateOnly(year, month, 1);
+    ViewData["Title"] = $"Expenses {first:MMMM yyyy}";
+    var (prev, next) = (first.AddMonths(-1), first.AddMonths(1));
+    var heads = Model.SelectMany(r => r.Heads).Select(u => u.Head).DistinctBy(h => h.Id).OrderBy(h => h.DisplayOrder).ThenBy(h => h.Name).ToList();
+    var canManage = Access.Can(Permissions.ExpensesManage);
+    var all = Model.SelectMany(r => r.Heads).ToList();
+    string? q = ViewBag.Q;
+    var rows = Model.Where(r => ExpensesController.Matches(r.Employee, q)).ToList();
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>@first.ToString("MMMM yyyy")</h1><p>Expenses recorded from staff slips, against each person's monthly limits. Limits are set on the Benefits tab of each employee.</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-light border" asp-route-year="@prev.Year" asp-route-month="@prev.Month" asp-route-q="@q" title="@prev.ToString("MMMM yyyy")"><i class="bi bi-chevron-left"></i></a>
+        <a class="btn btn-light border" asp-route-year="@next.Year" asp-route-month="@next.Month" asp-route-q="@q" title="@next.ToString("MMMM yyyy")"><i class="bi bi-chevron-right"></i></a>
+        <a class="btn btn-light border" asp-action="Export" asp-route-year="@year" asp-route-month="@month"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+        @if (canManage)
+        {
+            <a class="btn btn-primary" asp-action="Edit" asp-route-year="@year" asp-route-month="@month"><i class="bi bi-plus-lg me-1"></i>Record expense</a>
+        }
+    </div>
+</div>
+<div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-indigo"><i class="bi bi-people"></i></div><div><div class="stat-value">@Model.Count(r => r.Heads.Any(u => u.Limit is not null))</div><div class="stat-label">Staff with limits</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-sky"><i class="bi bi-fuel-pump"></i></div><div><div class="stat-value">@all.Where(u => u.InLitres).Sum(u => u.Litres).ToString("#,0.##")</div><div class="stat-label">Litres claimed</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-green"><i class="bi bi-cash-coin"></i></div><div><div class="stat-value">@Ui.Money(Model.Sum(r => r.Amount))</div><div class="stat-label">@all.Sum(u => u.Slips) slip(s) this month</div></div></div></div>
+    <div class="col-6 col-xl-3"><a class="card stat stat-link" asp-action="Payouts" asp-route-year="@year" asp-route-month="@month"><div class="stat-icon tint-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value">@Ui.Money(Model.Sum(r => r.Unpaid))</div><div class="stat-label">Unpaid this month@(unpaidCount > 0 ? $" · {unpaidCount} slip(s) to pay" : "")</div></div></a></div>
+</div>
+<form method="get" class="d-flex gap-2 mb-3 flex-wrap align-items-center" role="search">
+    <input type="hidden" name="year" value="@year" /><input type="hidden" name="month" value="@month" />
+    <div class="input-group" style="max-width:380px"><span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+        <input name="q" value="@q" class="form-control" placeholder="Search name, code or department" aria-label="Search employees" autocomplete="off" /></div>
+    <button class="btn btn-primary">Search</button>
+    @if (!string.IsNullOrEmpty(q))
+    {
+        <a class="btn btn-light border" asp-route-year="@year" asp-route-month="@month">Clear</a>
+        <span class="text-muted small">@rows.Count of @Model.Count employee(s)</span>
+    }
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Employee</th>@foreach (var h in heads) { <th class="text-end">@h.Name@if (h.LimitPeriod == ExpenseLimitPeriod.Year) { <div class="fw-normal text-muted small">this year</div> }</th> }<th class="text-end">Amount</th><th>Paid</th></tr></thead>
+            <tbody>
+            @foreach (var r in rows)
+            {
+                <tr class="row-link" data-href="@Url.Action("Employee", new { id = r.Employee.Id, year, month })">
+                    <td><div class="person-name">@r.Employee.FullName</div><div class="person-sub">@r.Employee.EmployeeCode@(r.Employee.Department is { } d ? $" · {d.Name}" : "")@(r.Employee.Status == EmployeeStatus.Separated ? " · Left" : "")</div></td>
+                    @foreach (var h in heads)
+                    {
+                        var u = r.Heads.FirstOrDefault(x => x.Head.Id == h.Id);
+                        <td class="text-end text-nowrap">
+                            @if (u is null) { <span class="text-muted">—</span> }
+                            else
+                            {
+                                <div class="@(u.Over ? "text-danger fw-semibold" : u.Slips == 0 ? "text-muted" : "")">@u.Format(u.Used)@(u.Limit is { } l ? $" / {u.Format(l)}" : "")</div>
+                                @if (u.InLitres && u.Slips > 0) { <div class="person-sub">@Ui.Money(u.Amount)</div> }
+                            }
+                        </td>
+                    }
+                    <td class="text-end fw-semibold">@(r.Amount > 0 ? Ui.Money(r.Amount) : "—")</td>
+                    <td>
+                        @if (r.Amount == 0) { <span class="text-muted">—</span> }
+                        else if (r.Unpaid == 0) { <span class="badge text-bg-success">Paid</span> }
+                        else if (r.Unpaid < r.Amount) { <span class="badge text-bg-warning">@Ui.Money(r.Unpaid) unpaid</span> }
+                        else { <span class="badge text-bg-light border">Unpaid</span> }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count > 0 && rows.Count == 0)
+        {
+            <div class="empty"><i class="bi bi-search"></i>No one matches “@q”.</div>
+        }
+        @if (Model.Count == 0)
+        {
+            <div class="empty"><i class="bi bi-receipt"></i>Nobody has an expense limit yet. Set limits on the Benefits tab of each employee's record, then record their slips here.</div>
+        }
+    </div>
+</div>

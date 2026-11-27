@@ -1,0 +1,110 @@
+@using Hrms.Web.Services.Expenses
+@model List<PayoutSummary>
+@{
+    int year = ViewBag.Year, month = ViewBag.Month;
+    var first = new DateOnly(year, month, 1);
+    ViewData["Title"] = "Expense payouts";
+    var (prev, next) = (first.AddMonths(-1), first.AddMonths(1));
+    var pending = (List<PayoutRow>)ViewBag.Pending;
+    var heads = (List<HeadPending>)ViewBag.Heads;
+    var head = (HeadPending?)ViewBag.Head;
+    int? headId = head?.Head.Id;
+    var canPay = Access.Can(Permissions.ExpensesPay);
+    var total = pending.Sum(r => r.Amount);
+    var slips = pending.Sum(r => r.Slips);
+    var byHand = pending.Where(r => !r.InBankFile).ToList();
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Payouts</h1><p>Each expense is paid on its own: fuel, medical and the rest each get their own payout, printout and bank file. Slips from earlier months that are still unpaid go in too.</p></div>
+</div>
+@if (heads.Count > 0)
+{
+    <ul class="nav nav-pills mb-3 flex-nowrap overflow-auto gap-1">
+        @foreach (var h in heads)
+        {
+            <li class="nav-item"><a class="nav-link text-nowrap @(h.Head.Id == headId ? "active" : "border")" asp-route-year="@year" asp-route-month="@month" asp-route-headId="@h.Head.Id">@h.Head.Name
+                @if (h.Slips > 0) { <span class="badge @(h.Head.Id == headId ? "text-bg-light" : "text-bg-warning") ms-1">@Ui.Money(h.Amount)</span> }</a></li>
+        }
+    </ul>
+}
+<div class="card mb-3">
+    <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+        <span><i class="bi bi-hourglass-split"></i> @(head?.Head.Name ?? "Expenses") waiting to be paid, up to</span>
+        <div class="btn-group btn-group-sm">
+            <a class="btn btn-light border" asp-route-year="@prev.Year" asp-route-month="@prev.Month" asp-route-headId="@headId" title="@prev.ToString("MMMM yyyy")"><i class="bi bi-chevron-left"></i></a>
+            <span class="btn btn-light border fw-semibold" style="min-width:140px">@first.ToString("MMMM yyyy")</span>
+            <a class="btn btn-light border" asp-route-year="@next.Year" asp-route-month="@next.Month" asp-route-headId="@headId" title="@next.ToString("MMMM yyyy")"><i class="bi bi-chevron-right"></i></a>
+        </div>
+        @if (pending.Count > 0)
+        {
+            <span class="ms-auto fw-semibold">@slips slip(s) · @pending.Count employee(s) · @Ui.Money(total)</span>
+            <a class="btn btn-sm btn-light border" asp-action="PrintPayout" asp-route-year="@year" asp-route-month="@month" asp-route-headId="@headId" target="_blank"><i class="bi bi-printer me-1"></i>Print</a>
+        }
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Employee</th><th class="text-end">Slips</th><th class="text-end">Amount</th><th>Paid by</th></tr></thead>
+            <tbody>
+            @foreach (var r in pending)
+            {
+                var e = r.Employee;
+                <tr>
+                    <td><a class="person-name text-decoration-none" asp-action="Employee" asp-route-id="@e.Id" asp-route-year="@year" asp-route-month="@month">@e.FullName</a><div class="person-sub">@e.EmployeeCode@(e.Department is { } d ? $" · {d.Name}" : "")</div></td>
+                    <td class="text-end">@r.Slips</td>
+                    <td class="text-end fw-semibold">@Ui.Money(r.Amount)</td>
+                    <td class="small">
+                        @if (r.InBankFile) { <span>@e.BankName</span> <span class="text-muted">@(e.Iban ?? e.BankAccountNo)</span> }
+                        else if (e.PaymentMode == PaymentMode.BankTransfer) { <span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>No account on file: pay by hand</span> }
+                        else { <span>@e.PaymentMode.Humanize()</span> }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (pending.Count == 0) { <div class="empty"><i class="bi bi-check2-circle"></i>No @(head?.Head.Name ?? "expenses") waiting to be paid up to @first.ToString("MMMM yyyy").</div> }
+    </div>
+    @if (pending.Count > 0 && canPay)
+    {
+        <div class="card-body border-top">
+            @if (byHand.Count > 0)
+            {
+                <div class="alert alert-light border small py-2"><i class="bi bi-info-circle me-1"></i>The bank file leaves out @byHand.Count employee(s) paid in cash or cheque, or with no account on file (@Ui.Money(byHand.Sum(r => r.Amount))). Pay them by hand.</div>
+            }
+            <form asp-action="Pay" method="post" class="row g-2 align-items-end" data-confirm="Mark @slips @head!.Head.Name slip(s), @Ui.Money(total) in all, as paid? They can't be changed afterwards unless the payout is undone.">
+                <input type="hidden" name="year" value="@year" /><input type="hidden" name="month" value="@month" /><input type="hidden" name="headId" value="@headId" />
+                <input type="hidden" name="count" value="@slips" /><input type="hidden" name="total" value="@total.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                <div class="col-auto"><a class="btn btn-light border" asp-action="BankFile" asp-route-year="@year" asp-route-month="@month" asp-route-headId="@headId"><i class="bi bi-bank me-1"></i>Bank file</a></div>
+                <div class="col-sm-auto"><label class="form-label" for="paidOn">Paid on</label><input id="paidOn" name="paidOn" type="date" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" required /></div>
+                <div class="col-sm"><label class="form-label" for="notes">Notes</label><input id="notes" name="notes" class="form-control" maxlength="300" placeholder="Optional, e.g. the bank batch reference" /></div>
+                <div class="col-auto"><button class="btn btn-primary"><i class="bi bi-check2-all me-1"></i>Mark paid</button></div>
+            </form>
+        </div>
+    }
+</div>
+<div class="card">
+    <div class="card-header"><i class="bi bi-send-check"></i> Paid</div>
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Paid on</th><th>Expense</th><th>For</th><th class="text-end">Employees</th><th class="text-end">Total</th><th>By</th>@if (canPay) { <th></th> }</tr></thead>
+            <tbody>
+            @foreach (var p in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Payout", new { id = p.Id })">
+                    <td class="person-name">@Ui.Date(p.PaidOn)</td>
+                    <td>@(p.Head ?? "All expenses")</td>
+                    <td>@(new DateOnly(p.Year, p.Month, 1).ToString("MMMM yyyy"))</td>
+                    <td class="text-end">@p.People</td>
+                    <td class="text-end fw-semibold">@Ui.Money(p.Total)</td>
+                    <td class="small text-muted">@p.PaidBy</td>
+                    @if (canPay)
+                    {
+                        <td class="text-end text-nowrap py-1"><a class="btn btn-sm btn-light border" asp-action="BankLetter" asp-route-id="@p.Id" target="_blank" title="The covering letter for the bank"><i class="bi bi-envelope-paper me-1"></i>Bank letter</a></td>
+                    }
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-send"></i>No payouts yet.</div> }
+    </div>
+</div>

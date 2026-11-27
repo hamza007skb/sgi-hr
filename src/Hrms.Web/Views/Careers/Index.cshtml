@@ -1,0 +1,33 @@
+@model List<JobOpening>
+@{
+    var company = (Company)ViewBag.Company;
+    ViewData["Title"] = "Open positions";
+    Layout = "_CareersLayout";
+}
+@section Hero {
+    <h1>Work with us</h1>
+    <p class="fs-5 mb-0" style="max-width:640px">@(company.CareersIntro ?? $"Join the team at {company.Name}. Here are the roles we're hiring for right now.")</p>
+}
+<div class="d-grid gap-3">
+    @foreach (var j in Model)
+    {
+        <a class="job-card" asp-action="Job" asp-route-code="@company.Code" asp-route-id="@j.Id">
+            <div class="d-flex justify-content-between flex-wrap gap-2">
+                <div>
+                    <h3>@j.Title</h3>
+                    <div class="d-flex flex-wrap gap-2 small text-muted">
+                        @if (j.Department is not null) { <span><i class="bi bi-diagram-3 me-1"></i>@j.Department.Name</span> }
+                        <span><i class="bi bi-geo-alt me-1"></i>@(j.Branch?.City ?? j.Branch?.Name ?? "Flexible location")</span>
+                        <span><i class="bi bi-briefcase me-1"></i>@j.EmploymentType.Humanize()</span>
+                        @if (j.ShowSalary && (j.SalaryMin is not null || j.SalaryMax is not null)) { <span><i class="bi bi-cash me-1"></i>@company.CurrencyCode @Ui.Money(j.SalaryMin) – @Ui.Money(j.SalaryMax)</span> }
+                    </div>
+                </div>
+                <span class="btn btn-primary align-self-center">View &amp; apply</span>
+            </div>
+        </a>
+    }
+    @if (Model.Count == 0)
+    {
+        <div class="card"><div class="empty py-5"><i class="bi bi-briefcase"></i>No open positions right now. Please check back soon.</div></div>
+    }
+</div>

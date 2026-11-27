@@ -1,0 +1,361 @@
+@model FinalSettlement
+@using System.Globalization
+@using Hrms.Web.Services.Payroll
+@{
+    ViewData["Title"] = $"Final settlement {Model.EmployeeName}";
+    string currency = ViewBag.Currency;
+    var payrollRun = (PayrollRun?)ViewBag.PayrollSlip;
+    var editable = !Model.IsLocked && Access.Can(Permissions.PayrollManage);
+    var steps = new[] { PayoutStatus.Draft, PayoutStatus.Approved, PayoutStatus.Paid };
+    var earnings = Model.Items.Where(i => i.Kind == SettlementItemKind.SalaryEarning).ToList();
+    var deductions = Model.Items.Where(i => i.Kind == SettlementItemKind.SalaryDeduction).ToList();
+    var loans = Model.Items.Where(i => i.Kind == SettlementItemKind.Loan).ToList();
+    var expenses = Model.Items.Where(i => i.Kind == SettlementItemKind.Expense).ToList();
+    var assets = Model.Items.Where(i => i.Kind == SettlementItemKind.Asset).ToList();
+    var other = Model.Items.Where(i => i.Kind is SettlementItemKind.OtherAddition or SettlementItemKind.OtherDeduction).ToList();
+    var kept = assets.Count(a => !a.Returned);
+    var salaryPaid = earnings.Sum(i => i.Amount) - deductions.Sum(i => i.Amount);
+    var future = Model.LeftOn > DateOnly.FromDateTime(DateTime.Today);
+    var salaryProblem = !Model.SalaryPaidInPayroll && Model.SalaryMessage is not null;
+    static string Account(FinalSettlement s) => string.Join(" ", new[] { s.BankName, s.Iban ?? s.BankAccountNo }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } a ? a : "no account on file";
+    string Num(decimal? v) => v?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+    string Service() => $"{Model.ServiceYears} year{(Model.ServiceYears == 1 ? "" : "s")}, {Model.ServiceMonths} month{(Model.ServiceMonths == 1 ? "" : "s")}, {Model.ServiceDays} day{(Model.ServiceDays == 1 ? "" : "s")}";
+
+    // An amount management may change: a box while a draft, with the worked-out figure under it once changed.
+    void Amount(string name, string label, decimal value, decimal calculated, bool changed, decimal? max = null, bool deduction = false)
+    {
+        <span class="text-end">
+            @if (editable)
+            {
+                <input type="number" name="@name" value="@Num(value)" min="0" max="@Num(max)" step="0.01" class="form-control form-control-sm text-end fs-input d-inline-block" aria-label="@label" />
+            }
+            else
+            {
+                <span class="@(deduction ? "text-danger" : "")">@(deduction ? "−" : "")@Ui.Money(value)</span>
+            }
+            @if (changed) { <span class="d-block small text-muted text-nowrap" title="Changed by hand">worked out @Ui.Money(calculated)</span> }
+        </span>
+    }
+}
+@section Head {
+    <style>
+        .fs-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--bs-border-color); }
+        .fs-row:last-child { border-bottom: 0; }
+        .fs-total { font-weight: 700; border-top: 2px solid var(--bs-border-color); padding-top: 8px; margin-top: 4px; display: flex; justify-content: space-between; }
+        .fs-input { width: 110px; }
+    </style>
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> Final settlement</a>
+<div class="page-head">
+    <div>
+        <h1>@Model.EmployeeName <span class="badge @Ui.RunBadge(Model.Status) align-middle fs-6">@Model.Status</span></h1>
+        <p>@Model.EmployeeCode@(Model.Designation is null ? "" : $" · {Model.Designation}")@(Model.Department is null ? "" : $" · {Model.Department}")@(Model.Branch is null ? "" : $" · {Model.Branch}")
+            · last day @Ui.Date(Model.LeftOn)@(Model.CalculatedAtUtc is { } c ? $" · worked out {c.ToLocalTime():dd MMM HH:mm} by {Model.CalculatedBy}" : "")@(Model.ApprovedBy is null ? "" : $" · approved by {Model.ApprovedBy}")</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (editable)
+        {
+            <form asp-action="Recalculate" asp-route-id="@Model.Id" method="post"><button class="btn btn-light border" title="Again from today's salary, attendance, fund, loans and expenses"><i class="bi bi-arrow-repeat me-1"></i>Recalculate</button></form>
+        }
+        @if (Model.Status == PayoutStatus.Draft && Access.Can(Permissions.PayrollApprove))
+        {
+            <form asp-action="Approve" asp-route-id="@Model.Id" method="post" data-confirm="Approve @Model.EmployeeName's final settlement of @Ui.Money(Model.NetPayable) @currency? Loans still owed are recovered, the expenses are marked paid and the provident fund is paid out.">
+                <button class="btn btn-success" @(future || salaryProblem ? "disabled" : "") title="@(future ? "Approve on or after the last working day" : salaryProblem ? "The last month's salary couldn't be worked out" : "")"><i class="bi bi-check2-circle me-1"></i>Approve</button></form>
+        }
+        @if (Model.Status == PayoutStatus.Approved)
+        {
+            @if (Access.Can(Permissions.PayrollPay))
+            {
+                <form asp-action="Paid" asp-route-id="@Model.Id" method="post" class="d-flex gap-1"><input type="date" name="paidOn" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" style="width:150px" aria-label="Paid on" /><button class="btn btn-success"><i class="bi bi-bank me-1"></i>Mark paid</button></form>
+            }
+            @if (Access.Can(Permissions.PayrollApprove))
+            {
+                <form asp-action="Reopen" asp-route-id="@Model.Id" method="post" data-confirm="Reopen this settlement? The loan recoveries, expense payments and provident fund payout are undone."><button class="btn btn-light border">Reopen</button></form>
+            }
+        }
+        <a class="btn btn-light border" asp-action="Statement" asp-route-id="@Model.Id"><i class="bi bi-printer me-1"></i>Statement</a>
+        @if (editable)
+        {
+            <form asp-action="Delete" asp-route-id="@Model.Id" method="post" data-confirm="Delete this final settlement?"><button class="btn btn-light border text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+        }
+    </div>
+</div>
+
+<div class="d-flex gap-2 mb-3 flex-wrap small">
+    @foreach (var s in steps)
+    {
+        var reached = (int)Model.Status >= (int)s;
+        <span class="chip @(reached ? "border-primary text-primary" : "text-muted")"><i class="bi @(reached ? "bi-check-circle-fill" : "bi-circle")"></i>@s</span>
+    }
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-4"><div class="card stat"><div class="stat-icon tint-green"><i class="bi bi-plus-circle"></i></div><div><div class="stat-value">@Ui.Money(Model.TotalEarnings)</div><div class="stat-label">Payable</div></div></div></div>
+    <div class="col-md-4"><div class="card stat"><div class="stat-icon tint-amber"><i class="bi bi-dash-circle"></i></div><div><div class="stat-value">@Ui.Money(Model.TotalDeductions)</div><div class="stat-label">Deductions</div></div></div></div>
+    <div class="col-md-4"><div class="card stat"><div class="stat-icon tint-indigo"><i class="bi bi-cash-coin"></i></div><div><div class="stat-value @(Model.NetPayable < 0 ? "text-danger" : "")">@Ui.Money(Model.NetPayable)</div><div class="stat-label">@(Model.NetPayable < 0 ? $"Owed by the employee ({currency})" : $"Net payable ({currency})")</div></div></div></div>
+</div>
+
+@if (salaryProblem)
+{
+    <div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-exclamation-triangle"></i><div><strong>The last month's salary couldn't be worked out:</strong> @Model.SalaryMessage Fix it and recalculate.</div></div>
+}
+@if (payrollRun is not null)
+{
+    <div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-exclamation-triangle"></i><div>The <a asp-controller="Payroll" asp-action="Run" asp-route-id="@payrollRun.Id">@payrollRun.PeriodStart.ToString("MMMM yyyy") payroll</a> still has a payslip for @Model.EmployeeName. @(payrollRun.IsLocked ? "Reopen and recalculate it" : "Recalculate it"): it leaves them out now, since this settlement pays the month.</div></div>
+}
+@if (future && !Model.IsLocked)
+{
+    <div class="alert alert-light border small"><i class="bi bi-calendar-event me-1"></i>The last working day is still ahead, so attendance after today isn't counted yet. Recalculate and approve on or after @Ui.Date(Model.LeftOn).</div>
+}
+@if (kept > 0 && !Model.IsLocked)
+{
+    <div class="alert alert-light border small"><i class="bi bi-box-seam me-1"></i>@kept company asset@(kept == 1 ? " is" : "s are") not marked as returned. Tick each one handed back, or enter what to deduct for it.</div>
+}
+
+<div class="card mb-3">
+    <div class="card-header"><i class="bi bi-person-vcard"></i> Employee</div>
+    <div class="card-body">
+        <div class="row g-3 small">
+            <div class="col-6 col-lg-3"><div class="text-muted">Father / husband</div><div class="fw-semibold">@(Model.FatherName ?? "—")</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Joined</div><div class="fw-semibold">@Ui.Date(Model.DateOfJoining)</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Last working day</div><div class="fw-semibold">@Ui.Date(Model.LeftOn)</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Service</div><div class="fw-semibold">@Service()</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Separation</div><div class="fw-semibold">@(Model.SeparationType?.Humanize() ?? "—")</div>@if (Model.SeparationReason is { } why) { <div>@why</div> }</div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Resigned on</div><div class="fw-semibold">@Ui.Date(Model.ResignationDate)</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Gross / basic salary</div><div class="fw-semibold">@Ui.Money(Model.MonthlyGross) / @Ui.Money(Model.Basic)</div></div>
+            <div class="col-6 col-lg-3"><div class="text-muted">Paid by</div><div class="fw-semibold">@Model.PaymentMode.Humanize()@(Model.PaymentMode == PaymentMode.BankTransfer ? $" · {Account(Model)}" : "")</div></div>
+        </div>
+    </div>
+</div>
+
+<form asp-action="Save" asp-route-id="@Model.Id" method="post" id="settlementForm">
+<div class="row g-3">
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-cash-stack"></i> Last month's salary · @Model.LeftOn.ToString("MMMM yyyy")</div>
+            <div class="card-body">
+                @if (Model.SalaryPaidInPayroll)
+                {
+                    <p class="mb-0"><i class="bi bi-check-circle text-success me-1"></i>@Model.SalaryMessage Nothing more to pay for it here.</p>
+                }
+                else
+                {
+                    <div class="fs-row"><span>Days employed in the month</span><span>@Num(Model.SalaryEmployedDays) of @Num(Model.SalaryDaysInPeriod)</span></div>
+                    <div class="fs-row align-items-center"><span>Unpaid days <span class="small text-muted">(attendance says @Num(Model.AttendanceUnpaidDays))</span></span>
+                        @if (editable) { <input type="number" name="unpaidDays" value="@Num(Model.UnpaidDays)" min="0" max="@Num(Model.SalaryEmployedDays)" step="0.01" class="form-control form-control-sm text-end fs-input" aria-label="Unpaid days" /> }
+                        else { <span>@Num(Model.UnpaidDays)</span> }</div>
+                    <div class="fs-row"><span>Days paid</span><span class="fw-semibold">@Num(Model.PayableDays)</span></div>
+                    @if (Model.UnpaidDaysChanged) { <div class="small text-muted">Unpaid days changed by hand.</div> }
+                    @if (earnings.Count + deductions.Count > 0)
+                    {
+                        <table class="table table-sm mt-2 mb-0">
+                            <tbody>
+                            @foreach (var i in earnings) { <tr><td>@i.Description</td><td class="text-end">@{ Amount($"amount[{i.Id}]", i.Description, i.Amount, i.CalculatedAmount, i.AmountChanged); }</td></tr> }
+                            @foreach (var i in deductions) { <tr><td class="text-danger">@i.Description</td><td class="text-end">@{ Amount($"amount[{i.Id}]", i.Description, i.Amount, i.CalculatedAmount, i.AmountChanged, deduction: true); }</td></tr> }
+                            </tbody>
+                            <tfoot><tr class="fw-semibold"><td>Net salary</td><td class="text-end">@Ui.Money(salaryPaid)</td></tr></tfoot>
+                        </table>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-award"></i> Gratuity</div>
+            <div class="card-body">
+                <div class="fs-row"><span>Service</span><span>@Service()</span></div>
+                <div class="fs-row"><span>Qualifies</span><span>@(Model.GratuityEligible ? "Yes" : $"No: needs {FinalSettlementService.GratuityAfterYears} years' service")</span></div>
+                <div class="fs-row"><span>Last basic salary</span><span>@Ui.Money(Model.Basic)</span></div>
+                <div class="fs-row align-items-center"><span>Years paid for</span>
+                    @if (editable) { <input type="number" name="gratuityYears" value="@Num(Model.GratuityYears)" min="0" max="60" step="0.01" class="form-control form-control-sm text-end fs-input" aria-label="Gratuity years" /> }
+                    else { <span>@Num(Model.GratuityYears)</span> }</div>
+                @if (Model.GratuityYearsChanged) { <div class="small text-muted">Years changed by hand.</div> }
+                <div class="fs-total align-items-center"><span>Gratuity</span>@{ Amount("gratuity", "Gratuity", Model.Gratuity, Model.GratuityCalculated, Model.GratuityChanged); }</div>
+                <div class="small text-muted mt-2">Last basic salary × years of service. A part year of 6 months or more counts as a whole year; nothing before @FinalSettlementService.GratuityAfterYears years.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header justify-content-between"><span><i class="bi bi-safe2"></i> Provident fund</span>
+                <a class="small" asp-controller="ProvidentFund" asp-action="Ledger" asp-route-id="@Model.EmployeeId">Ledger</a></div>
+            <div class="card-body">
+                <div class="fs-row"><span>Balance in the fund</span><span>@Ui.Money(Model.PfBalance)</span></div>
+                @if (Model.PfLoanRecovered > 0) { <div class="fs-row"><span>Provident fund loan recovered back into it</span><span>@Ui.Money(Model.PfLoanRecovered)</span></div> }
+                @if (Model.PfEmployeeShare + Model.PfEmployerShare > 0)
+                {
+                    <div class="fs-row"><span>Last month's contribution: own</span><span>@Ui.Money(Model.PfEmployeeShare)</span></div>
+                    <div class="fs-row"><span>Last month's contribution: company</span><span>@Ui.Money(Model.PfEmployerShare)</span></div>
+                }
+                <div class="fs-total align-items-center"><span>Paid out</span>@{ Amount("pfPayout", "Provident fund paid out", Model.PfPayout, Model.PfPayoutCalculated, Model.PfPayoutChanged, max: Model.PfPayoutCalculated); }</div>
+                @if (Model.ProvidentFundEntryId is not null) { <div class="small text-muted mt-2">Recorded in the ledger on @Ui.Date(Model.LeftOn); the balance is now nil.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-hourglass-split"></i> Notice period</div>
+            <div class="card-body">
+                <div class="fs-row align-items-center"><span>Notice to serve (days)</span>
+                    @if (editable) { <input type="number" name="noticeDays" value="@Model.NoticeDays" min="0" max="365" step="1" class="form-control form-control-sm text-end fs-input" aria-label="Notice to serve" /> }
+                    else { <span>@(Model.NoticeDays?.ToString() ?? "—")</span> }</div>
+                <div class="fs-row"><span>Served <span class="small text-muted">(resignation to last day)</span></span><span>@(Model.NoticeServedDays is { } served ? $"{served} days" : "—")</span></div>
+                <div class="fs-row align-items-center"><span>Days short</span>
+                    @if (editable) { <input type="number" name="noticeShortDays" value="@Num(Model.NoticeShortDays)" min="0" max="365" step="0.01" class="form-control form-control-sm text-end fs-input" aria-label="Notice days short" /> }
+                    else { <span>@Num(Model.NoticeShortDays)</span> }</div>
+                @if (Model.NoticeShortChanged) { <div class="small text-muted">Days short changed by hand.</div> }
+                <div class="fs-row"><span>Per day <span class="small text-muted">(gross ÷ @Num(FinalSettlementService.DaysInMonth))</span></span><span>@Ui.Money(Model.NoticePerDay)</span></div>
+                <div class="fs-total align-items-center"><span>Deducted</span>@{ Amount("noticeDeduction", "Notice deduction", Model.NoticeDeduction, Model.NoticeDeductionCalculated, Model.NoticeDeductionChanged); }</div>
+                @if (Model.SeparationType is { } st && st != SeparationType.Resignation) { <div class="small text-muted mt-2">Not a resignation (@st.Humanize().ToLowerInvariant()), so no shortfall is worked out. Enter days short to deduct some anyway.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header justify-content-between"><span><i class="bi bi-bank"></i> Loans recovered</span><a class="small" asp-controller="Loans" asp-action="Index">Loans</a></div>
+            <div class="card-body">
+                @if (loans.Count == 0) { <p class="text-muted mb-0">No loans or advances still owed.</p> }
+                @foreach (var i in loans) { <div class="fs-row align-items-center"><span>@i.Description</span>@{ Amount($"amount[{i.Id}]", i.Description, i.Amount, i.CalculatedAmount, i.AmountChanged, max: i.CalculatedAmount); }</div> }
+                @if (loans.Count > 0) { <div class="fs-total"><span>Deducted</span><span>@Ui.Money(loans.Sum(i => i.Amount))</span></div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-receipt"></i> Unpaid expenses</div>
+            <div class="card-body">
+                @if (expenses.Count == 0) { <p class="text-muted mb-0">No expense slips waiting to be paid.</p> }
+                @foreach (var i in expenses) { <div class="fs-row align-items-center"><span>@i.Description</span>@{ Amount($"amount[{i.Id}]", i.Description, i.Amount, i.CalculatedAmount, i.AmountChanged); }</div> }
+                @if (expenses.Count > 0) { <div class="fs-total"><span>Paid</span><span>@Ui.Money(expenses.Sum(i => i.Amount))</span></div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-box-seam"></i> Company assets</div>
+            @if (assets.Count == 0)
+            {
+                <div class="card-body text-muted">No company assets are recorded against @Model.EmployeeName.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead><tr><th>Asset</th><th style="width:140px">Returned</th><th class="text-end" style="width:180px">Deduct if not returned</th></tr></thead>
+                        <tbody>
+                        @foreach (var a in assets)
+                        {
+                            <tr>
+                                <td>@a.Description</td>
+                                <td>
+                                    @if (editable)
+                                    {
+                                        <input type="hidden" name="assetIds" value="@a.Id" />
+                                        <div class="form-check"><input class="form-check-input asset-returned" type="checkbox" name="assetReturned" value="@a.Id" id="asset@(a.Id)" checked="@a.Returned" /><label class="form-check-label" for="asset@(a.Id)">Handed back</label></div>
+                                    }
+                                    else { <span class="badge @(a.Returned ? "text-bg-success" : "text-bg-warning")">@(a.Returned ? "Returned" : "Not returned")</span> }
+                                </td>
+                                <td class="text-end">
+                                    @if (editable) { <input type="number" name="assetDeduction[@a.Id]" value="@Num(a.Amount)" min="0" step="0.01" class="form-control form-control-sm text-end asset-deduction" disabled="@a.Returned" aria-label="Deduction for @a.Description" /> }
+                                    else { @Ui.Money(a.Amount) }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header justify-content-between"><span><i class="bi bi-pencil-square"></i> Other amounts: compensation, fines and the like</span>
+                @if (editable) { <button type="button" class="btn btn-sm btn-light border" id="addOther"><i class="bi bi-plus-lg me-1"></i>Add a line</button> }</div>
+            <div class="card-body">
+                @if (!editable && other.Count == 0) { <p class="text-muted mb-0">None.</p> }
+                <div id="otherRows" class="d-flex flex-column gap-2">
+                    @foreach (var i in other)
+                    {
+                        if (editable)
+                        {
+                            <div class="row g-2 other-row">
+                                <div class="col-md-3"><select name="otherKind" class="form-select form-select-sm" aria-label="Paid or deducted">
+                                    <option value="@((int)SettlementItemKind.OtherAddition)" selected="@(i.Kind == SettlementItemKind.OtherAddition)">Paid to the employee</option>
+                                    <option value="@((int)SettlementItemKind.OtherDeduction)" selected="@(i.Kind == SettlementItemKind.OtherDeduction)">Deducted</option></select></div>
+                                <div class="col-md-6"><input name="otherDescription" value="@i.Description" maxlength="200" class="form-control form-control-sm" placeholder="e.g. Compensation approved by management" aria-label="Description" /></div>
+                                <div class="col-md-2"><input type="number" name="otherAmount" value="@Num(i.Amount)" min="0" step="0.01" class="form-control form-control-sm text-end" aria-label="Amount" /></div>
+                                <div class="col-md-1"><button type="button" class="btn btn-sm btn-light text-danger remove-other" title="Remove"><i class="bi bi-x-lg"></i></button></div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="fs-row"><span>@i.Description</span><span class="@(i.IsEarning ? "" : "text-danger")">@(i.IsEarning ? "" : "−")@Ui.Money(i.Amount)</span></div>
+                        }
+                    }
+                </div>
+                @if (editable) { <div class="small text-muted mt-2">Anything else management decided: a compensation, this year's provident fund profit not yet credited, an unpaid earlier month, a fine. Every worked-out amount above can be changed too; the worked-out figure stays shown beside it.</div> }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-journal-text"></i> Notes</div>
+            <div class="card-body">
+                @if (editable) { <textarea name="notes" rows="2" maxlength="500" class="form-control" aria-label="Notes">@Model.Notes</textarea> }
+                else { <p class="mb-0">@(Model.Notes ?? "—")</p> }
+            </div>
+            @if (editable)
+            {
+                <div class="card-body border-top d-flex gap-2 align-items-center flex-wrap">
+                    <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save and work out again</button>
+                    <span class="small text-muted">Days, years and amounts you change are kept when it's recalculated.</span>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+</form>
+
+@if (editable)
+{
+    <template id="otherTemplate">
+        <div class="row g-2 other-row">
+            <div class="col-md-3"><select name="otherKind" class="form-select form-select-sm" aria-label="Paid or deducted">
+                <option value="@((int)SettlementItemKind.OtherAddition)">Paid to the employee</option>
+                <option value="@((int)SettlementItemKind.OtherDeduction)">Deducted</option></select></div>
+            <div class="col-md-6"><input name="otherDescription" maxlength="200" class="form-control form-control-sm" placeholder="e.g. Compensation approved by management" aria-label="Description" /></div>
+            <div class="col-md-2"><input type="number" name="otherAmount" min="0" step="0.01" class="form-control form-control-sm text-end" aria-label="Amount" /></div>
+            <div class="col-md-1"><button type="button" class="btn btn-sm btn-light text-danger remove-other" title="Remove"><i class="bi bi-x-lg"></i></button></div>
+        </div>
+    </template>
+}
+
+@section Scripts {
+    <script>
+    (() => {
+        const form = document.getElementById("settlementForm");
+        const rows = document.getElementById("otherRows"), template = document.getElementById("otherTemplate");
+        document.getElementById("addOther")?.addEventListener("click", () => {
+            rows.append(template.content.cloneNode(true));
+            rows.lastElementChild.querySelector("input[name=otherDescription]").focus();
+        });
+        rows?.addEventListener("click", e => e.target.closest(".remove-other")?.closest(".other-row").remove());
+        // An asset handed back has nothing to deduct.
+        form?.querySelectorAll(".asset-returned").forEach(box => box.addEventListener("change", () => {
+            const amount = box.closest("tr").querySelector(".asset-deduction");
+            amount.disabled = box.checked;
+            if (box.checked) amount.value = 0;
+        }));
+    })();
+    </script>
+}

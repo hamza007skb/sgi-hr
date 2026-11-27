@@ -1,0 +1,528 @@
+@model EmployeeForm
+@{
+    var isNew = Model.Id == 0;
+    // Fields every current employee must have (EmployeeForm.MissingRequired); not for someone who has left.
+    var req = Model.IsSeparated ? "" : "req";
+    ViewData["Title"] = isNew ? "Add employee" : $"Edit {Model.FirstName} {Model.LastName}";
+    var canSeePay = ViewBag.CanSeePay is true;
+    // Seeing pay and changing it are separate permissions; without Salaries: Manage the pay fields are read-only.
+    var canEditPay = ViewBag.CanEditPay is true;
+    var company = ViewBag.Company as Company;
+    var current = ViewBag.CurrentSalary as EmployeeSalary;
+    var salaryGrades = ViewBag.SalaryGrades as List<Hrms.Web.Controllers.SalariesController.GradeOption>;
+    var basis = Model.SalaryBasis ?? current?.Basis ?? company?.SalarySystem ?? SalarySystem.Individual;
+    var offerScale = company?.SalarySystem == SalarySystem.PayScale || basis == SalarySystem.PayScale;
+    var salaryComponents = ViewBag.SalaryComponents as List<PayComponent> ?? [];
+    var grossSplit = ViewBag.GrossSplit as IReadOnlySet<int> ?? new HashSet<int>();
+    var expenseHeads = ViewBag.ExpenseHeads as List<ExpenseHead> ?? [];
+    Func<string, string?> fieldError = key => ViewData.ModelState.TryGetValue(key, out var st) ? st.Errors.FirstOrDefault()?.ErrorMessage : null;
+    var gradesJson = salaryGrades is null ? "[]" : System.Text.Json.JsonSerializer.Serialize(salaryGrades, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+    // The tabs, in order. Salary is for payroll staff; resignation only exists once the employee does.
+    var tabs = new List<(string Id, string Label, string Icon)>
+    {
+        ("personal", "Personal", "bi-person"), ("contact", "Contact", "bi-telephone"), ("organization", "Organization", "bi-diagram-3"),
+        ("qualifications", "Qualifications", "bi-mortarboard"), ("pay", "Pay & Bank", "bi-bank"),
+    };
+    if (canSeePay) tabs.Add(("salary", "Salary", "bi-wallet2"));
+    tabs.Add(("benefits", "Benefits", "bi-gift"));
+    if (!isNew) tabs.Add(("resignation", "Resignation", "bi-door-closed"));
+    tabs.Add(("attendance", "Attendance", "bi-fingerprint"));
+}
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i>Back to Employees list</a>
+<div class="page-head">
+    <div><h1>@(isNew ? "Add employee" : $"{Model.FirstName} {Model.LastName}")</h1><p>@(isNew ? "Fields marked * are required. Everything else can be filled in later." : $"Code {Model.EmployeeCode}")</p></div>
+</div>
+<form asp-action="@(isNew ? "Create" : "Edit")" asp-route-id="@(isNew ? null : Model.Id)" method="post" novalidate id="employeeForm">
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+
+    <ul class="nav nav-tabs form-tabs flex-nowrap overflow-auto mb-3" role="tablist">
+        @for (var i = 0; i < tabs.Count; i++)
+        {
+            var t = tabs[i];
+            <li class="nav-item" role="presentation">
+                <button class="nav-link text-nowrap @(i == 0 ? "active" : "")" id="tab-@t.Id" data-bs-toggle="tab" data-bs-target="#pane-@t.Id" type="button" role="tab"
+                        aria-controls="pane-@t.Id" aria-selected="@(i == 0 ? "true" : "false")"><i class="bi @t.Icon me-1"></i>@t.Label</button>
+            </li>
+        }
+    </ul>
+
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="pane-personal" role="tabpanel" aria-labelledby="tab-personal">
+            <div class="card form-section">
+                <div class="card-header"><i class="bi bi-person"></i> Personal</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-6"><label asp-for="FirstName" class="form-label req"></label><input asp-for="FirstName" class="form-control" /><span asp-validation-for="FirstName" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="LastName" class="form-label"></label><input asp-for="LastName" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="FatherOrSpouseName" class="form-label"></label><input asp-for="FatherOrSpouseName" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="NationalId" class="form-label @req"></label><input asp-for="NationalId" class="form-control" placeholder="e.g. 35202-1234567-1" /><span asp-validation-for="NationalId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="NationalIdIssueDate" class="form-label"></label><input asp-for="NationalIdIssueDate" class="form-control" type="date" /><span asp-validation-for="NationalIdIssueDate" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="NationalIdExpiryDate" class="form-label @req"></label><input asp-for="NationalIdExpiryDate" class="form-control" type="date" /><span asp-validation-for="NationalIdExpiryDate" class="field-validation-error"></span></div>
+                    <div class="col-md-4"><label asp-for="Gender" class="form-label @req"></label><select asp-for="Gender" class="form-select" asp-items="Ui.EnumOptions<Gender>(Model.Gender, true)"></select><span asp-validation-for="Gender" class="field-validation-error"></span></div>
+                    <div class="col-md-4"><label asp-for="DateOfBirth" class="form-label @req"></label><input asp-for="DateOfBirth" class="form-control" type="date" /><span asp-validation-for="DateOfBirth" class="field-validation-error"></span></div>
+                    <div class="col-md-4"><label asp-for="MaritalStatus" class="form-label"></label><select asp-for="MaritalStatus" class="form-select" asp-items="Ui.EnumOptions<MaritalStatus>(Model.MaritalStatus, true)"></select></div>
+                    <div class="col-md-6"><label asp-for="Nationality" class="form-label"></label><input asp-for="Nationality" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="BloodGroup" class="form-label"></label><input asp-for="BloodGroup" class="form-control" list="blood" /><datalist id="blood"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></datalist></div>
+                    <div class="col-md-4"><label asp-for="Religion" class="form-label"></label><input asp-for="Religion" class="form-control" list="religions" /><datalist id="religions"><option>Islam</option><option>Christianity</option><option>Hinduism</option><option>Sikhism</option><option>Buddhism</option><option>Other</option></datalist><span asp-validation-for="Religion" class="field-validation-error"></span></div>
+                    <div class="col-md-4"><label for="HasDisability" class="form-label">Disability</label>
+                        <select id="HasDisability" name="HasDisability" class="form-select">
+                            <option value="">— Not recorded —</option>
+                            <option value="false" selected="@(Model.HasDisability == false)">No</option>
+                            <option value="true" selected="@(Model.HasDisability == true)">Yes</option>
+                        </select></div>
+                    <div class="col-md-4" id="disability-details" hidden="@(Model.HasDisability != true)"><label asp-for="DisabilityDetails" class="form-label"></label><input asp-for="DisabilityDetails" class="form-control" placeholder="e.g. hearing impairment" /><span asp-validation-for="DisabilityDetails" class="field-validation-error"></span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="pane-contact" role="tabpanel" aria-labelledby="tab-contact">
+            <div class="card form-section">
+                <div class="card-header"><i class="bi bi-telephone"></i> Contact</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-6"><label asp-for="WorkEmail" class="form-label @req"></label><input asp-for="WorkEmail" class="form-control" /><span asp-validation-for="WorkEmail" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="PersonalEmail" class="form-label"></label><input asp-for="PersonalEmail" class="form-control" /><span asp-validation-for="PersonalEmail" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="Mobile" class="form-label @req"></label><input asp-for="Mobile" class="form-control" /><span asp-validation-for="Mobile" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="City" class="form-label"></label><input asp-for="City" class="form-control" /></div>
+                    <div class="col-12"><label asp-for="CurrentAddress" class="form-label @req"></label><input asp-for="CurrentAddress" class="form-control" /><span asp-validation-for="CurrentAddress" class="field-validation-error"></span></div>
+                    <div class="col-12"><label asp-for="PermanentAddress" class="form-label"></label><input asp-for="PermanentAddress" class="form-control" /></div>
+                    <div class="col-md-5"><label asp-for="EmergencyContactName" class="form-label"></label><input asp-for="EmergencyContactName" class="form-control" /></div>
+                    <div class="col-md-3"><label asp-for="EmergencyContactRelation" class="form-label"></label><input asp-for="EmergencyContactRelation" class="form-control" /></div>
+                    <div class="col-md-4"><label asp-for="EmergencyContactPhone" class="form-label"></label><input asp-for="EmergencyContactPhone" class="form-control" /></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="pane-organization" role="tabpanel" aria-labelledby="tab-organization">
+            <div class="card form-section">
+                <div class="card-header"><i class="bi bi-diagram-3"></i> Organization</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-6"><label asp-for="EmployeeCode" class="form-label @(isNew ? "" : "req")"></label><input asp-for="EmployeeCode" class="form-control" /><span asp-validation-for="EmployeeCode" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="LegacyCode" class="form-label"></label><input asp-for="LegacyCode" class="form-control" placeholder="Code in the old system" /><span asp-validation-for="LegacyCode" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="EmploymentType" class="form-label"></label><select asp-for="EmploymentType" class="form-select" asp-items="Ui.EnumOptions<EmploymentType>(Model.EmploymentType)"></select></div>
+                    <div class="col-md-6"><label asp-for="BranchId" class="form-label req"></label><select asp-for="BranchId" class="form-select" asp-items="ViewBag.Branches"><option value="">— Select —</option></select><span asp-validation-for="BranchId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="DepartmentId" class="form-label req"></label><select asp-for="DepartmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">— Select —</option></select><span asp-validation-for="DepartmentId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="DesignationId" class="form-label req"></label><select asp-for="DesignationId" class="form-select" asp-items="ViewBag.Designations"><option value="">— Select —</option></select><span asp-validation-for="DesignationId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="GradeId" class="form-label"></label><select asp-for="GradeId" class="form-select" asp-items="ViewBag.Grades"><option value="">— None —</option></select></div>
+                    <div class="col-md-6"><label asp-for="ReportsToId" class="form-label"></label><select asp-for="ReportsToId" class="form-select" asp-items="ViewBag.Managers"><option value="">— Nobody —</option></select><span asp-validation-for="ReportsToId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="DateOfJoining" class="form-label req"></label><input asp-for="DateOfJoining" class="form-control" type="date" /><span asp-validation-for="DateOfJoining" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="ProbationEndDate" class="form-label"></label><input asp-for="ProbationEndDate" class="form-control" type="date" /><span asp-validation-for="ProbationEndDate" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="ConfirmationDate" class="form-label"></label><input asp-for="ConfirmationDate" class="form-control" type="date" /></div>
+                    <div class="col-md-6"><label asp-for="ContractEndDate" class="form-label"></label><input asp-for="ContractEndDate" class="form-control" type="date" /></div>
+                    @if (!isNew) { <div class="col-12 form-text mt-1"><i class="bi bi-info-circle"></i> Changing branch, department, designation or grade is recorded in the service history automatically.</div> }
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="pane-qualifications" role="tabpanel" aria-labelledby="tab-qualifications">
+            <div class="card form-section">
+                <div class="card-header justify-content-between flex-wrap gap-2"><span><i class="bi bi-mortarboard"></i> Qualifications</span>
+                    <button type="button" class="btn btn-sm btn-light border" id="addQualification"><i class="bi bi-plus-lg me-1"></i>Add qualification</button></div>
+                <div class="card-body">
+                    <div class="form-text mt-0 mb-2">Degrees, diplomas and professional certificates. The one marked <strong>highest</strong> is shown on the profile and in exports; with none marked, the most recent is taken.</div>
+                    <div id="qualificationList">
+                        @{ var qualificationRows = Model.Qualifications.Count > 0 ? Model.Qualifications : [new QualificationInput()]; }
+                        @for (var i = 0; i < qualificationRows.Count; i++)
+                        {
+                            <partial name="_QualificationRow" model="new QualificationRow(i.ToString(), qualificationRows[i], Model.HighestQualification == i)" />
+                        }
+                    </div>
+                    <template id="qualificationTemplate"><partial name="_QualificationRow" model='new QualificationRow("__i__", new QualificationInput(), false)' /></template>
+                    <datalist id="qualifications"><option>Matric</option><option>O Level</option><option>Intermediate (FA/FSc/ICS/ICom)</option><option>A Level</option><option>DAE (Diploma of Associate Engineering)</option>
+                        <option>Bachelor's (BA/BSc/BCom)</option><option>BS (4-year)</option><option>BBA</option><option>BE / BSc Engineering</option><option>MBBS</option><option>LLB</option>
+                        <option>Master's (MA/MSc/MCom)</option><option>MBA</option><option>MS / MPhil</option><option>PhD</option><option>CA</option><option>ACCA</option><option>ACMA / CMA</option></datalist>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="pane-pay" role="tabpanel" aria-labelledby="tab-pay">
+            <div class="card form-section">
+                <div class="card-header"><i class="bi bi-bank"></i> Pay &amp; Bank</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-4"><label asp-for="PaymentMode" class="form-label"></label><select asp-for="PaymentMode" class="form-select" asp-items="Ui.EnumOptions<PaymentMode>(Model.PaymentMode)"></select></div>
+
+                    <div class="col-12">
+                        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+                            <div><div class="fw-semibold @req">Bank accounts</div>
+                                <div class="form-text mt-0">Add as many as needed; at least one, with its account number or IBAN. Salary is paid into the one marked as the salary account.</div>
+                                <span asp-validation-for="BankAccounts" class="field-validation-error"></span></div>
+                            <button type="button" class="btn btn-sm btn-light border" id="addBankAccount"><i class="bi bi-plus-lg me-1"></i>Add another account</button>
+                        </div>
+                        <div id="bankAccounts">
+                            @{ var bankRows = Model.BankAccounts.Count > 0 ? Model.BankAccounts : [new BankAccountInput()]; }
+                            @for (var i = 0; i < bankRows.Count; i++)
+                            {
+                                <partial name="_BankAccountRow" model="new BankAccountRow(i.ToString(), bankRows[i], Model.SalaryAccount == i || (Model.SalaryAccount is null && i == 0))" />
+                            }
+                        </div>
+                        <template id="bankAccountTemplate"><partial name="_BankAccountRow" model='new BankAccountRow("__i__", new BankAccountInput(), false)' /></template>
+                        <datalist id="banks"><option>Habib Bank Limited</option><option>MCB Bank</option><option>United Bank Limited</option><option>National Bank of Pakistan</option>
+                            <option>Allied Bank</option><option>Bank Alfalah</option><option>Meezan Bank</option><option>Askari Bank</option><option>Bank Al Habib</option>
+                            <option>Faysal Bank</option><option>Standard Chartered</option><option>JS Bank</option><option>Soneri Bank</option><option>The Bank of Punjab</option><option>Dubai Islamic Bank</option></datalist>
+                    </div>
+                    <div class="col-md-6"><label asp-for="TaxNo" class="form-label"></label><input asp-for="TaxNo" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="SocialSecurityNo" class="form-label"></label><input asp-for="SocialSecurityNo" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="EobiNo" class="form-label"></label><input asp-for="EobiNo" class="form-control" /></div>
+                    <div class="col-md-6 d-flex flex-column justify-content-end gap-1">
+                        <div class="form-check form-switch"><input asp-for="AllowEobi" class="form-check-input" role="switch" /><label asp-for="AllowEobi" class="form-check-label"></label></div>
+                        <div class="form-check form-switch"><input asp-for="AllowProvidentFund" class="form-check-input" role="switch" /><label asp-for="AllowProvidentFund" class="form-check-label"></label></div>
+                    </div>
+                    <div class="col-12 form-text mt-0">Off means payroll leaves out the EOBI or provident fund lines (employee and employer share) for this person.</div>
+                </div>
+            </div>
+        </div>
+
+        @if (canSeePay)
+        {
+            <div class="tab-pane fade" id="pane-salary" role="tabpanel" aria-labelledby="tab-salary">
+                @if (!canEditPay) { <div class="alert alert-light border small"><i class="bi bi-eye me-1"></i>You can see pay but not change it (Salaries: Manage).</div> }
+                <fieldset disabled="@(!canEditPay)">
+                <div class="card form-section" data-salary data-grades="@gradesJson" data-grade-select="#GradeId" data-stage="@Model.SalaryStage"
+                     data-current-basic="@(current?.Basis == SalarySystem.PayScale ? current.GrossSalary.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "")">
+                    <div class="card-header justify-content-between flex-wrap gap-2"><span><i class="bi bi-wallet2"></i> Salary</span>
+                        <div class="form-check form-switch m-0 stop-salary" title="Payroll still works out the pay, but holds the payslip until this is unticked">
+                            <input asp-for="StopSalary" class="form-check-input" role="switch" /><label asp-for="StopSalary" class="form-check-label"></label></div></div>
+                    <div class="card-body row g-3">
+                        <div class="col-12">
+                            <div class="salary-summary">
+                                <div><span>Total Salary</span><strong data-out="total">—</strong></div>
+                                <div><span>Taxable Salary</span><strong data-out="taxable">—</strong></div>
+                                <div><span>Tax Liability <small>(year)</small></span><strong data-out="liability">—</strong></div>
+                                <div><span>Income Tax <small>(month)</small></span><strong data-out="tax">—</strong></div>
+                            </div>
+                        </div>
+                        @if (offerScale)
+                        {
+                            <div class="col-12"><span class="form-label d-block">Paid on</span>
+                                <div class="btn-group" role="group">
+                                    <input type="radio" class="btn-check" name="SalaryBasis" id="sb-scale" value="PayScale" data-role="basis" checked="@(basis == SalarySystem.PayScale)" />
+                                    <label class="btn btn-outline-primary btn-sm" for="sb-scale">Pay scale of the grade</label>
+                                    <input type="radio" class="btn-check" name="SalaryBasis" id="sb-lump" value="Individual" data-role="basis" checked="@(basis == SalarySystem.Individual)" />
+                                    <label class="btn btn-outline-primary btn-sm" for="sb-lump">Lump sum (contract)</label>
+                                </div></div>
+                        }
+                        else
+                        {
+                            <input type="hidden" name="SalaryBasis" value="Individual" data-role="basis" />
+                        }
+                        <div class="col-md-6" data-show="PayScale">
+                            <label asp-for="SalaryStage" class="form-label"></label>
+                            <select asp-for="SalaryStage" class="form-select" data-role="stage"></select>
+                            <div class="form-text">On the scale of the grade chosen under Organization. Stage 0 is the minimum.</div>
+                        </div>
+                        <div class="col-md-6" data-show="Individual">
+                            <label asp-for="GrossSalary" class="form-label">Monthly gross (@company?.CurrencyCode)</label>
+                            <input asp-for="GrossSalary" asp-format="{0:0.##}" class="form-control" type="number" min="0" step="1" />
+                            <span asp-validation-for="GrossSalary" class="field-validation-error"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <label asp-for="SalaryEffectiveFrom" class="form-label"></label>
+                            <input asp-for="SalaryEffectiveFrom" class="form-control" type="date" />
+                            <div class="form-text">@(current is null ? "Leave blank to start on the joining date." : "Only used if you change the salary. Blank: from the first month whose payroll isn't approved yet, so the next payroll uses it.")</div>
+                            <span asp-validation-for="SalaryEffectiveFrom" class="field-validation-error"></span>
+                        </div>
+                        <div class="col-12 form-text mt-0" data-role="hint"></div>
+                        @if (current is not null)
+                        {
+                            <div class="col-12 small text-muted"><i class="bi bi-clock-history me-1"></i>Now: <strong class="text-body">@Hrms.Web.Services.Payroll.SalaryService.Describe(current)</strong> since @Ui.Date(current.EffectiveFrom).
+                                A change is saved as a new dated revision; past payslips don't change.
+                                <a asp-controller="Salaries" asp-action="Edit" asp-route-id="@Model.Id">Salary history</a></div>
+                        }
+                        else if (isNew)
+                        {
+                            <div class="col-12 small text-muted">Optional now; it can also be set later under Payroll → Salaries.</div>
+                        }
+
+                        <div class="col-12 border-top pt-3" id="salaryBreakdown" data-preview-url="@Url.Action("Preview", "Salaries", new { id = Model.Id })">
+                            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
+                                <div><div class="fw-semibold">Pay breakdown</div>
+                                    <div class="form-text mt-0">Worked out by Payroll → Pay components, and every amount can be changed: the totals and tax follow as you type.
+                                        Changing basic, house rent or another part of the gross keeps the others as shown and sets the gross to what they add up to.
+                                        <strong>Formula</strong> works every amount out from the gross again.</div></div>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-formula title="Work every amount out from the gross again, by the pay components' rules"><i class="bi bi-calculator me-1"></i>Formula</button>
+                            </div>
+                            <div class="row g-3">
+                                @foreach (var (kind, heading) in new[] { (ComponentKind.Earning, "Earnings"), (ComponentKind.Deduction, "Deductions") })
+                                {
+                                    <div class="col-md-6">
+                                        <div class="salary-col-head">@heading</div>
+                                        @foreach (var c in salaryComponents.Where(c => c.Kind == kind))
+                                        {
+                                            var editable = Hrms.Core.Payroll.PayrollEngine.IsSetPerEmployee(c);
+                                            var own = editable ? Model.SalaryAmounts.GetValueOrDefault(c.Id) : null;
+                                            <div class="salary-line">
+                                                <label for="sa-@c.Id">@c.Name</label>
+                                                @if (editable)
+                                                {
+                                                    <input id="sa-@c.Id" type="number" min="0" step="any" inputmode="decimal" data-amount="@c.Id"
+                                                           data-split="@(grossSplit.Contains(c.Id) ? "1" : null)" data-rule="@(c.Calculation != ComponentCalculation.Fixed ? "1" : null)"
+                                                           class="form-control form-control-sm text-end @(own is not null ? "salary-own" : "") @(fieldError($"SalaryAmounts[{c.Id}]") is not null ? "input-validation-error" : "")"
+                                                           title="@(fieldError($"SalaryAmounts[{c.Id}]") ?? (own is not null ? "This employee's own figure. Clear it, or use Formula, to go back to the rule." : "By the rule. Type to give this employee their own figure."))"
+                                                           name="@(own is not null ? $"SalaryAmounts[{c.Id}]" : null)" value="@own?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
+                                                           placeholder="@(c.Calculation == ComponentCalculation.IncomeTax ? "by tax table" : "by rule")" />
+                                                }
+                                                else
+                                                {
+                                                    <input id="sa-@c.Id" class="form-control form-control-sm text-end" data-amount="@c.Id" data-calculated readonly tabindex="-1" title="Worked out each month from attendance" placeholder="monthly" />
+                                                }
+                                            </div>
+                                        }
+                                        <div class="salary-line salary-total"><span>Total</span><strong data-out="@(kind == ComponentKind.Earning ? "earnings" : "deductions")">—</strong></div>
+                                    </div>
+                                }
+                            </div>
+                            <div class="d-flex justify-content-between mt-3 p-2 px-3 rounded" style="background:var(--brand-50)"><span>Net pay, full month</span><strong data-out="net">—</strong></div>
+                            <div class="small mt-2" data-out="message"></div>
+                        </div>
+                    </div>
+                </div>
+                </fieldset>
+            </div>
+        }
+
+        <div class="tab-pane fade" id="pane-benefits" role="tabpanel" aria-labelledby="tab-benefits">
+            @if (canSeePay)
+            {
+                <fieldset disabled="@(!canEditPay)" class="card form-section">
+                    <div class="card-header"><i class="bi bi-receipt"></i> Expense Limit</div>
+                    <div class="card-body row g-3">
+                        @foreach (var h in expenseHeads)
+                        {
+                            var litres = h.Unit == ExpenseUnit.Litres;
+                            var yearly = h.LimitPeriod == ExpenseLimitPeriod.Year;
+                            <div class="col-6 col-md-4 col-xl-2">
+                                <label class="form-label" for="ex-@h.Id">@h.Name @if (litres || yearly) { <span class="text-muted fw-normal">(@string.Join(", ", new[] { litres ? "litres" : null, yearly ? "a year" : null }.OfType<string>()))</span> }</label>
+                                @if (h.LimitIsGrossSalary)
+                                {
+                                    <input id="ex-@h.Id" class="form-control" value="1 month's gross" readonly tabindex="-1" title="The limit is one month's gross salary@(yearly ? " a year" : ""), the same rule for everyone." />
+                                }
+                                else
+                                {
+                                    <input id="ex-@h.Id" name="ExpenseLimits[@h.Id]" type="number" min="0" step="@(litres ? "0.5" : "1")" inputmode="decimal" class="form-control @(fieldError($"ExpenseLimits[{h.Id}]") is not null ? "input-validation-error" : "")" title="@fieldError($"ExpenseLimits[{h.Id}]")"
+                                           value="@Model.ExpenseLimits.GetValueOrDefault(h.Id)?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" placeholder="No limit" />
+                                }
+                            </div>
+                        }
+                        <div class="col-12 form-text mt-1">
+                            @if (expenseHeads.Count == 0) { <span>No expense heads are set up.</span> } else { <span>Monthly limits unless marked "a year" (the financial year). Blank means no limit.</span> }
+                            The list is kept under <a asp-controller="ExpenseHeads" asp-action="Index">Payroll → Expense heads</a>.</div>
+                    </div>
+                </fieldset>
+            }
+
+            <div class="card form-section">
+                <div class="card-header justify-content-between flex-wrap gap-2"><span><i class="bi bi-laptop"></i> Company assets</span>
+                    <button type="button" class="btn btn-sm btn-light border" id="addAsset"><i class="bi bi-plus-lg me-1"></i>Add asset</button></div>
+                <div class="card-body">
+                    <div class="form-text mt-0 mb-2">Mobile, vehicle, laptop and anything else issued to @(isNew ? "the employee" : Model.FirstName). <strong>Due</strong> is when it is due for replacement. Remove a row when the item is returned.</div>
+                    <div id="assets">
+                        @{ var assetRows = Model.Assets.Count > 0 ? Model.Assets : [new AssetInput()]; }
+                        @for (var i = 0; i < assetRows.Count; i++)
+                        {
+                            <partial name="_AssetRow" model="new AssetRow(i.ToString(), assetRows[i])" />
+                        }
+                    </div>
+                    <template id="assetTemplate"><partial name="_AssetRow" model='new AssetRow("__i__", new AssetInput())' /></template>
+                    <datalist id="assetCategories">@foreach (var c in ViewBag.AssetCategories as List<string> ?? []) { <option>@c</option> }</datalist>
+                </div>
+            </div>
+        </div>
+
+        @if (!isNew)
+        {
+            <div class="tab-pane fade" id="pane-resignation" role="tabpanel" aria-labelledby="tab-resignation">
+                <div class="card form-section">
+                    <div class="card-header"><i class="bi bi-door-closed"></i> Resignation</div>
+                    <div class="card-body row g-3">
+                        @if (Model.IsSeparated)
+                        {
+                            <div class="col-12"><div class="alert alert-secondary small mb-0"><i class="bi bi-info-circle me-1"></i>@Model.FirstName has left. Correct the details below if needed; to bring them back, use <strong>Actions → Rejoin</strong> on the profile.</div></div>
+                        }
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input asp-for="Resigned" class="form-check-input" role="switch" />
+                                <label asp-for="Resigned" class="form-check-label fw-semibold"></label>
+                            </div>
+                            <div class="form-text mt-0">@(Model.IsSeparated ? "Whether they left by resigning." : $"Tick when {Model.FirstName} resigns: they go on notice until the last working day. Untick to withdraw the resignation.")</div>
+                        </div>
+                        <div class="col-12 row g-3 m-0 p-0" id="resignFields">
+                            <div class="col-md-6"><label asp-for="ResignationDate" class="form-label req"></label><input asp-for="ResignationDate" class="form-control" type="date" /><span asp-validation-for="ResignationDate" class="field-validation-error"></span></div>
+                            <div class="col-md-6"><label asp-for="ResignationNoticeDays" class="form-label"></label><input asp-for="ResignationNoticeDays" class="form-control" type="number" min="0" max="365" step="1" placeholder="e.g. 30" /><span asp-validation-for="ResignationNoticeDays" class="field-validation-error"></span>
+                                <div class="form-text">Fills in the last working day from the resign date.</div></div>
+                            <div class="col-12"><label asp-for="ResignationRemarks" class="form-label"></label><textarea asp-for="ResignationRemarks" class="form-control" rows="2" placeholder="e.g. Notice served in full; handover to Ali Raza"></textarea><span asp-validation-for="ResignationRemarks" class="field-validation-error"></span></div>
+                        </div>
+
+                        <div class="col-12 mt-4"><div class="fw-semibold">Leaving</div>
+                            <div class="form-text mt-0">Pay and attendance stop after the last working day. For a termination or retirement, leave Resignation unticked and fill these in.</div></div>
+                        <div class="col-md-6"><label asp-for="DateOfLeaving" class="form-label @(Model.IsSeparated ? "req" : "")"></label><input asp-for="DateOfLeaving" class="form-control" type="date" /><span asp-validation-for="DateOfLeaving" class="field-validation-error"></span></div>
+                        <div class="col-md-6"><label asp-for="SeparationType" class="form-label"></label><select asp-for="SeparationType" class="form-select" asp-items="Ui.EnumOptions<SeparationType>(Model.SeparationType, true)"></select><span asp-validation-for="SeparationType" class="field-validation-error"></span></div>
+                        <div class="col-12"><label asp-for="SeparationReason" class="form-label"></label><textarea asp-for="SeparationReason" class="form-control" rows="3" placeholder="e.g. Moving to another city; better offer"></textarea><span asp-validation-for="SeparationReason" class="field-validation-error"></span></div>
+                        @if (!Model.IsSeparated)
+                        {
+                            <div class="col-12"><div class="alert alert-warning mb-0">
+                                <div class="form-check form-switch mb-1"><input asp-for="SeparateNow" class="form-check-input" role="switch" /><label asp-for="SeparateNow" class="form-check-label fw-semibold"></label></div>
+                                <div class="small">Marks @Model.FirstName as left on the last working day: they drop out of headcount and future payroll, and their self-service login is switched off. Their records are kept, and they can be rejoined later.</div>
+                            </div></div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="tab-pane fade" id="pane-attendance" role="tabpanel" aria-labelledby="tab-attendance">
+            <div class="card form-section">
+                <div class="card-header"><i class="bi bi-fingerprint"></i> Attendance</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-6"><label asp-for="ShiftId" class="form-label"></label><select asp-for="ShiftId" class="form-select" asp-items="ViewBag.Shifts"><option value="">Company default shift</option></select><span asp-validation-for="ShiftId" class="field-validation-error"></span></div>
+                    <div class="col-md-6"><label asp-for="BiometricId" class="form-label"></label><input asp-for="BiometricId" class="form-control" /><span asp-validation-for="BiometricId" class="field-validation-error"></span>
+                        <div class="form-text">The user number enrolled on the fingerprint/face device.</div></div>
+                    <div class="col-12"><div class="form-check form-switch"><input asp-for="AllowMobileAttendance" class="form-check-input" role="switch" /><label asp-for="AllowMobileAttendance" class="form-check-label"></label></div></div>
+                    <div class="col-12"><div class="form-check form-switch"><input asp-for="AllowRemoteCheckIn" class="form-check-input" role="switch" /><label asp-for="AllowRemoteCheckIn" class="form-check-label"></label></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="sticky-actions">
+        <a class="btn btn-light" href="@(isNew ? Url.Action("Index") : Url.Action("Details", new { id = Model.Id }))">Cancel</a>
+        <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Create employee" : "Save changes")</button>
+    </div>
+</form>
+@section Scripts {
+    @if (canSeePay) { <script src="~/js/salary.js" asp-append-version="true"></script><script src="~/js/salary-breakdown.js" asp-append-version="true"></script> }
+    <script>
+        // The nature of the disability is asked only when there is one.
+        (() => {
+            const has = document.getElementById("HasDisability"), details = document.getElementById("disability-details");
+            has.addEventListener("change", () => details.hidden = has.value !== "true");
+        })();
+    </script>
+    <script>
+        // Tabs: after a failed save, open the first tab with a problem and dot every tab that has one;
+        // otherwise reopen the tab last used, so editing the same section for several people is quick.
+        (() => {
+            const form = document.getElementById("employeeForm");
+            const key = "hrms.employeeForm.tab";
+            const show = id => { const b = document.getElementById("tab-" + id); if (b) bootstrap.Tab.getOrCreateInstance(b).show(); };
+            const panes = [...form.querySelectorAll(".tab-pane")];
+            const withErrors = panes.filter(p => p.querySelector(".input-validation-error") || [...p.querySelectorAll(".field-validation-error")].some(s => s.textContent.trim()));
+            withErrors.forEach(p => document.querySelector(`[data-bs-target="#${p.id}"]`)?.insertAdjacentHTML("beforeend", '<span class="tab-error" title="Needs attention"></span>'));
+            if (withErrors.length) show(withErrors[0].id.replace("pane-", ""));
+            else { try { const last = sessionStorage.getItem(key); if (last) show(last); } catch { } }
+            form.querySelectorAll('[data-bs-toggle="tab"]').forEach(b => b.addEventListener("shown.bs.tab", () => {
+                try { sessionStorage.setItem(key, b.id.replace("tab-", "")); } catch { }
+            }));
+        })();
+
+        // Resignation: the tick box shows the resign fields; date + notice days suggests the last
+        // working day, until someone types their own.
+        (() => {
+            const tick = document.getElementById("Resigned"), box = document.getElementById("resignFields");
+            if (!tick || !box) return;
+            const date = document.getElementById("ResignationDate"), notice = document.getElementById("ResignationNoticeDays"), last = document.getElementById("DateOfLeaving");
+            const iso = d => d.toISOString().slice(0, 10);
+            const suggested = () => {
+                if (!date.value || notice.value === "") return null;
+                const d = new Date(date.value + "T00:00:00Z");
+                d.setUTCDate(d.getUTCDate() + Number(notice.value));
+                return iso(d);
+            };
+            let auto = !last.value || last.value === suggested();
+            const showFields = () => {
+                box.hidden = !tick.checked;
+                box.querySelectorAll("input, textarea").forEach(i => i.disabled = !tick.checked);
+            };
+            const fill = () => { const s = suggested(); if (auto && s) last.value = s; };
+            tick.addEventListener("change", () => { showFields(); if (tick.checked && !date.value) date.value = iso(new Date()); fill(); });
+            date.addEventListener("input", fill);
+            notice.addEventListener("input", fill);
+            last.addEventListener("input", () => { auto = !last.value || last.value === suggested(); });
+            showFields();
+        })();
+
+        // Bank accounts: add and remove rows. Rows are renumbered 0, 1, 2… before saving, because the
+        // server reads them as a list, and the salary-account choice follows its row.
+        (() => {
+            const list = document.getElementById("bankAccounts"), template = document.getElementById("bankAccountTemplate");
+            if (!list || !template) return;
+            const rows = () => [...list.querySelectorAll("[data-bank-row]")];
+            const renumber = () => rows().forEach((row, i) => {
+                row.querySelectorAll("[data-field]").forEach(input => {
+                    if (input.dataset.field === "SalaryAccount") { input.value = i; input.id = "salary-" + i; input.nextElementSibling?.setAttribute("for", input.id); }
+                    else input.name = `BankAccounts[${i}].${input.dataset.field}`;
+                });
+            });
+            const ensureSalary = () => {
+                if (!list.querySelector('[data-field="SalaryAccount"]:checked')) list.querySelector('[data-field="SalaryAccount"]')?.click();
+            };
+            document.getElementById("addBankAccount").addEventListener("click", () => {
+                list.insertAdjacentHTML("beforeend", template.innerHTML.replaceAll("__i__", "new" + Date.now()));
+                renumber();
+                ensureSalary();
+                rows().at(-1).querySelector('[data-field="BankName"]').focus();
+            });
+            list.addEventListener("click", e => {
+                const remove = e.target.closest("[data-remove-bank]");
+                if (!remove) return;
+                const row = remove.closest("[data-bank-row]");
+                if (rows().length === 1) row.querySelectorAll("input:not([type=radio])").forEach(i => i.value = i.dataset.field === "Id" ? "0" : "");
+                else row.remove();
+                renumber();
+                ensureSalary();
+            });
+            document.getElementById("employeeForm").addEventListener("submit", renumber);
+            renumber();
+        })();
+
+        // Qualifications: the same add / remove / renumber as bank accounts; the "highest" choice follows its row.
+        (() => {
+            const list = document.getElementById("qualificationList"), template = document.getElementById("qualificationTemplate");
+            if (!list || !template) return;
+            const rows = () => [...list.querySelectorAll("[data-qualification-row]")];
+            const renumber = () => rows().forEach((row, i) => {
+                row.querySelectorAll("[data-field]").forEach(input => {
+                    if (input.dataset.field === "HighestQualification") { input.value = i; input.id = "highest-" + i; input.nextElementSibling?.setAttribute("for", input.id); }
+                    else input.name = `Qualifications[${i}].${input.dataset.field}`;
+                });
+            });
+            document.getElementById("addQualification").addEventListener("click", () => {
+                list.insertAdjacentHTML("beforeend", template.innerHTML.replaceAll("__i__", "new" + Date.now()));
+                renumber();
+                rows().at(-1).querySelector('[data-field="Degree"]').focus();
+            });
+            list.addEventListener("click", e => {
+                const remove = e.target.closest("[data-remove-qualification]");
+                if (!remove) return;
+                const row = remove.closest("[data-qualification-row]");
+                if (rows().length === 1) row.querySelectorAll("input:not([type=radio])").forEach(i => i.value = i.dataset.field === "Id" ? "0" : "");
+                else row.remove();
+                renumber();
+            });
+            document.getElementById("employeeForm").addEventListener("submit", renumber);
+            renumber();
+        })();
+
+        // Assets: the same add / remove / renumber as bank accounts, without a salary account.
+        (() => {
+            const list = document.getElementById("assets"), template = document.getElementById("assetTemplate");
+            if (!list || !template) return;
+            const rows = () => [...list.querySelectorAll("[data-asset-row]")];
+            const renumber = () => rows().forEach((row, i) =>
+                row.querySelectorAll("[data-field]").forEach(input => input.name = `Assets[${i}].${input.dataset.field}`));
+            document.getElementById("addAsset").addEventListener("click", () => {
+                list.insertAdjacentHTML("beforeend", template.innerHTML.replaceAll("__i__", "new" + Date.now()));
+                renumber();
+                rows().at(-1).querySelector('[data-field="Category"]').focus();
+            });
+            list.addEventListener("click", e => {
+                const remove = e.target.closest("[data-remove-asset]");
+                if (!remove) return;
+                const row = remove.closest("[data-asset-row]");
+                if (rows().length === 1) row.querySelectorAll("input").forEach(i => i.value = i.dataset.field === "Id" ? "0" : "");
+                else row.remove();
+                renumber();
+            });
+            document.getElementById("employeeForm").addEventListener("submit", renumber);
+            renumber();
+        })();
+    </script>
+}

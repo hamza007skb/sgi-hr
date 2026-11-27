@@ -1,0 +1,32 @@
+@model List<Hrms.Web.Controllers.PlatformRolesController.Row>
+@{ ViewData["Title"] = "Platform roles"; }
+<partial name="_PlatformStaffTabs" />
+<div class="page-head">
+    <div><h1>Platform roles</h1><p>What each kind of platform staff may do, for example support people who can open companies but not delete them.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> New platform role</a>
+</div>
+<div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Role</th><th>Allows</th><th class="text-end">Logins</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var r in Model)
+    {
+        var summary = Permissions.Summary(Permissions.Parse(r.Role.Permissions), Permissions.Platform);
+        <tr>
+            <td><a class="fw-semibold" asp-action="Edit" asp-route-id="@r.Role.Id">@r.Role.Name</a>
+                @if (r.Role.IsLocked) { <span class="badge text-bg-dark fw-normal"><i class="bi bi-lock-fill"></i> Locked</span> }
+                @if (r.Role.Description is not null) { <div class="small text-muted">@r.Role.Description</div> }</td>
+            <td class="perm-summary small">
+                @if (r.Role.IsLocked) { <span class="badge text-bg-light border">Everything</span> }
+                else { foreach (var (m, labels) in summary) { <span class="badge text-bg-light border me-1 mb-1">@m.Name: @string.Join(", ", labels)</span> } }
+            </td>
+            <td class="text-end">@r.Logins</td>
+            <td class="text-end">
+                @if (!r.Role.IsLocked && r.Logins == 0)
+                {
+                    <form asp-action="Delete" asp-route-id="@r.Role.Id" method="post" class="d-inline" data-confirm="Delete the platform role @r.Role.Name?"><button class="btn btn-sm btn-light border text-danger"><i class="bi bi-trash"></i></button></form>
+                }
+            </td>
+        </tr>
+    }
+    </tbody>
+</table></div></div>

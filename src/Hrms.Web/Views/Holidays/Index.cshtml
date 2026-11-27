@@ -1,0 +1,48 @@
+@model List<Holiday>
+@{
+    int year = ViewBag.Year;
+    ViewData["Title"] = $"Holidays {year}";
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>Holidays @year</h1><p>@Model.Count holidays. Nobody is marked absent on these days; working on them counts as overtime.</p></div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-light border" asp-route-year="@(year - 1)"><i class="bi bi-chevron-left"></i> @(year - 1)</a>
+        <a class="btn btn-light border" asp-route-year="@(year + 1)">@(year + 1) <i class="bi bi-chevron-right"></i></a>
+        <form asp-action="CopyToNextYear" method="post" data-confirm="Copy these holidays to @(year + 1)?"><input type="hidden" name="year" value="@year" /><button class="btn btn-outline-primary"><i class="bi bi-copy me-1"></i>Copy to @(year + 1)</button></form>
+    </div>
+</div>
+<div class="row g-3">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Date</th><th>Holiday</th><th>Applies to</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var h in Model)
+                    {
+                        <tr>
+                            <td class="text-nowrap"><strong>@h.Date.ToString("dd MMM")</strong> <span class="text-muted">@h.Date.DayOfWeek</span></td>
+                            <td>@h.Name</td>
+                            <td>@if (h.Branch is null) { <span class="chip">All branches</span> } else { <span class="chip"><i class="bi bi-geo-alt"></i>@h.Branch.Name</span> }</td>
+                            <td class="text-end"><form asp-action="Delete" asp-route-id="@h.Id" method="post" data-confirm="Remove @h.Name?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Count == 0) { <div class="empty"><i class="bi bi-calendar-heart"></i>No holidays for @year yet.</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <form asp-action="Add" method="post" class="card">
+            <div class="card-header"><i class="bi bi-plus-lg"></i> Add holiday</div>
+            <div class="card-body">
+                <div class="mb-2"><label class="form-label req" for="date">Date</label><input id="date" name="date" type="date" class="form-control" required /></div>
+                <div class="mb-2"><label class="form-label req" for="name">Name</label><input id="name" name="name" class="form-control" required maxlength="150" /></div>
+                <div class="mb-3"><label class="form-label" for="branchId">Branch</label><select id="branchId" name="branchId" class="form-select" asp-items="ViewBag.Branches"><option value="">All branches</option></select></div>
+                <button class="btn btn-primary w-100">Add</button>
+            </div>
+        </form>
+    </div>
+</div>

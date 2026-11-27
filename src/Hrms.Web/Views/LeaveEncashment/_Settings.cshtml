@@ -1,0 +1,40 @@
+@model LeaveEncashmentRun?
+@using System.Globalization
+@{
+    // A new encashment: the year just ended early in the next one, annual leave, gross salary ÷ 30, salaries as of today.
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var types = (List<LeaveType>)ViewBag.LeaveTypes;
+    var branches = (List<Branch>)ViewBag.Branches;
+    var run = Model ?? new LeaveEncashmentRun
+    {
+        Year = today.Month <= 3 ? today.Year - 1 : today.Year, SalaryOn = today,
+        LeaveTypeId = (types.FirstOrDefault(t => t.Name.Contains("annual", StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault())?.Id ?? 0,
+    };
+    string Num(decimal? v) => v?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+}
+<div class="row g-3">
+    <div class="col-md-2"><label class="form-label req" for="Year">Leave year</label>
+        <input id="Year" name="Year" type="number" min="2000" max="2100" value="@run.Year" class="form-control" required /></div>
+    <div class="col-md-4"><label class="form-label req" for="LeaveTypeId">Leave type</label>
+        <select id="LeaveTypeId" name="LeaveTypeId" class="form-select" required>
+            @foreach (var t in types) { <option value="@t.Id" selected="@(t.Id == run.LeaveTypeId)">@t.Name</option> }
+        </select></div>
+    <div class="col-md-3"><label class="form-label" for="BranchId">Employees of</label>
+        <select id="BranchId" name="BranchId" class="form-select">
+            <option value="">All branches</option>
+            @foreach (var b in branches) { <option value="@b.Id" selected="@(b.Id == run.BranchId)">@b.Name</option> }
+        </select></div>
+    <div class="col-md-3"><label class="form-label req" for="SalaryOn">Salary as on</label>
+        <input id="SalaryOn" name="SalaryOn" type="date" value="@run.SalaryOn.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+    <div class="col-md-4"><label class="form-label req" for="DaysInMonth">One day's pay is</label>
+        <div class="input-group">
+            <span class="input-group-text">Gross salary ÷</span>
+            <input id="DaysInMonth" name="DaysInMonth" type="number" min="1" max="31" step="0.01" value="@Num(run.DaysInMonth)" class="form-control" required />
+        </div>
+        <div class="form-text">Each person's monthly income tax is deducted for the same days.</div></div>
+    <div class="col-md-2"><label class="form-label" for="MaxDays">Most days</label>
+        <input id="MaxDays" name="MaxDays" type="number" min="0.01" step="0.01" value="@Num(run.MaxDays)" class="form-control" placeholder="Whole balance" />
+        <div class="form-text">per employee</div></div>
+    <div class="col-md-6"><label class="form-label" for="Notes">Notes</label>
+        <input id="Notes" name="Notes" value="@run.Notes" maxlength="500" class="form-control" placeholder="Optional" /></div>
+</div>

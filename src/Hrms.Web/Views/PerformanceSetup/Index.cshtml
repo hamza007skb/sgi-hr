@@ -1,0 +1,93 @@
+@model List<RatingLevel>
+@{
+    ViewData["Title"] = "Rating scale";
+    var counts = ((int Kpis, int Competencies, int Templates))ViewBag.Counts;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+    var guideline = Model.Sum(l => l.GuidelinePercent ?? 0);
+}
+<partial name="~/Views/Performance/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Rating scale</h1><p>How scores become ratings, how KPI results suggest ratings, and the increment each rating starts from.</p></div>
+</div>
+
+@if (counts.Kpis + counts.Competencies + counts.Templates == 0)
+{
+    <div class="alert alert-info d-flex gap-3 align-items-start">
+        <i class="bi bi-lightbulb fs-4"></i>
+        <div class="flex-grow-1">
+            <div class="fw-semibold">Start from the starter library</div>
+            <div class="small">Adds 10 competencies with behavioural indicators, 32 KPIs for underwriting, claims, sales, finance, HR, IT and admin, and three forms (Staff, Managers and Probation review). Everything can be edited afterwards.</div>
+        </div>
+        @if (canManage)
+        {
+            <form asp-action="LoadStarter" method="post"><button class="btn btn-primary text-nowrap"><i class="bi bi-box-seam me-1"></i>Load starter library</button></form>
+        }
+    </div>
+}
+
+<form asp-action="SaveScale" method="post" class="card mb-3">
+    <div class="card-header justify-content-between"><span><i class="bi bi-star-half"></i> Levels</span>
+        @if (guideline != 100 && guideline != 0) { <span class="small text-warning"><i class="bi bi-exclamation-triangle"></i> Guideline shares add up to @guideline.ToString("0.#")%</span> }</div>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th style="width:60px">Level</th><th>Name and meaning</th><th style="width:110px">Score from</th><th style="width:130px">KPI achievement from</th><th style="width:120px">Suggested increment</th><th style="width:120px">Guideline share</th></tr></thead>
+            <tbody>
+            @for (var i = 0; i < Model.Count; i++)
+            {
+                var l = Model[i];
+                <tr>
+                    <td>
+                        <input type="hidden" name="levels[@i].Value" value="@l.Value" />
+                        <input type="color" name="levels[@i].Color" value="@l.Color" class="form-control form-control-color" title="Colour" @(canManage ? "" : "disabled") />
+                        <div class="text-center fw-bold mt-1">@l.Value</div>
+                    </td>
+                    <td>
+                        <input name="levels[@i].Name" value="@l.Name" class="form-control mb-1 fw-semibold" maxlength="100" required @(canManage ? "" : "disabled") />
+                        <input name="levels[@i].Description" value="@l.Description" class="form-control form-control-sm" maxlength="500" placeholder="What this rating means" @(canManage ? "" : "disabled") />
+                    </td>
+                    <td><input name="levels[@i].MinScore" value="@l.MinScore.ToString("0.##")" type="number" step="0.01" min="0" max="5" class="form-control" @(canManage ? "" : "disabled") /></td>
+                    <td><div class="input-group"><input name="levels[@i].MinAchievement" value="@l.MinAchievement.ToString("0.##")" type="number" step="0.1" min="0" max="150" class="form-control" @(canManage ? "" : "disabled") /><span class="input-group-text">%</span></div></td>
+                    <td><div class="input-group"><input name="levels[@i].SuggestedIncrementPercent" value="@l.SuggestedIncrementPercent.ToString("0.##")" type="number" step="0.01" min="0" max="100" class="form-control" @(canManage ? "" : "disabled") /><span class="input-group-text">%</span></div></td>
+                    <td><div class="input-group"><input name="levels[@i].GuidelinePercent" value="@l.GuidelinePercent?.ToString("0.##")" type="number" step="0.1" min="0" max="100" class="form-control" @(canManage ? "" : "disabled") /><span class="input-group-text">%</span></div></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    @if (canManage)
+    {
+        <div class="card-body border-top d-flex gap-2 align-items-center"><button class="btn btn-primary">Save scale</button>
+            <span class="small text-muted">Changes apply to reviews scored from now on; ratings already given stay as they are.</span></div>
+    }
+</form>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-calculator"></i> How an appraisal is scored</div>
+            <div class="card-body small">
+                <ol class="mb-0 ps-3">
+                    <li class="mb-2">Every goal and competency is rated <strong>1 to 5</strong>.</li>
+                    <li class="mb-2">A goal with a numeric target <strong>suggests</strong> a rating from its achievement: actual ÷ target when higher is better, target ÷ actual when lower is better (capped at 150%). The rating is the highest level whose <em>KPI achievement from</em> it reaches. The manager can change it.</li>
+                    <li class="mb-2">Goal ratings are averaged by goal weight, competency ratings by competency weight. The form's split combines them (e.g. 70% goals, 30% competencies) into the <strong>overall score</strong>.</li>
+                    <li class="mb-2">The overall rating is the highest level whose <em>score from</em> the overall score reaches.</li>
+                    <li>HR can change a final rating during calibration, with a reason that stays on record. The <em>guideline share</em> is shown next to the actual spread as guidance, never as a quota.</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-collection"></i> Library</div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between mb-2"><a asp-action="Kpis">KPIs</a><strong>@counts.Kpis</strong></div>
+                <div class="d-flex justify-content-between mb-2"><a asp-action="Competencies">Competencies</a><strong>@counts.Competencies</strong></div>
+                <div class="d-flex justify-content-between mb-3"><a asp-action="Templates">Appraisal forms</a><strong>@counts.Templates</strong></div>
+                @if (canManage && counts.Kpis + counts.Competencies + counts.Templates > 0)
+                {
+                    <form asp-action="LoadStarter" method="post"><button class="btn btn-sm btn-light border"><i class="bi bi-box-seam me-1"></i>Add anything missing from the starter library</button></form>
+                }
+            </div>
+        </div>
+    </div>
+</div>

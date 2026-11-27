@@ -1,0 +1,36 @@
+@model ExpenseHead
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add expense head" : Model.Name;
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:620px">
+    <div class="card-header"><i class="bi bi-receipt"></i> @(Model.Id == 0 ? "New expense head" : "Edit expense head")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" maxlength="100" placeholder="e.g. Fuel, Mobile" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="DisplayOrder" class="form-label">Order</label><input asp-for="DisplayOrder" class="form-control" type="number" /></div>
+        <div class="col-12"><span class="form-label d-block">Limit counted in</span>
+            <div class="btn-group" role="group">
+                <input type="radio" class="btn-check" name="Unit" id="unit-amount" value="Amount" checked="@(Model.Unit == ExpenseUnit.Amount)" />
+                <label class="btn btn-outline-primary btn-sm" for="unit-amount">Amount (money)</label>
+                <input type="radio" class="btn-check" name="Unit" id="unit-litres" value="Litres" checked="@(Model.Unit == ExpenseUnit.Litres)" />
+                <label class="btn btn-outline-primary btn-sm" for="unit-litres">Litres</label>
+            </div>
+            <span asp-validation-for="Unit" class="field-validation-error"></span></div>
+        <div class="col-12"><span class="form-label d-block">Limit covers</span>
+            <div class="btn-group" role="group">
+                <input type="radio" class="btn-check" name="LimitPeriod" id="period-month" value="Month" checked="@(Model.LimitPeriod == ExpenseLimitPeriod.Month)" />
+                <label class="btn btn-outline-primary btn-sm" for="period-month">A month</label>
+                <input type="radio" class="btn-check" name="LimitPeriod" id="period-year" value="Year" checked="@(Model.LimitPeriod == ExpenseLimitPeriod.Year)" />
+                <label class="btn btn-outline-primary btn-sm" for="period-year">A financial year</label>
+            </div>
+            <div class="form-text">A yearly limit runs over the company's financial year (Company settings), e.g. July to June.</div></div>
+        <div class="col-12"><div class="form-check"><input asp-for="LimitIsGrossSalary" class="form-check-input" /><label asp-for="LimitIsGrossSalary" class="form-check-label">The limit is one month's gross salary, for everyone</label></div>
+            <div class="form-text">For medical, say. Nothing to set per employee: the limit is each person's total salary as on their Salary tab, and follows it when it changes.</div>
+            <span asp-validation-for="LimitIsGrossSalary" class="field-validation-error"></span></div>
+        <div class="col-12"><div class="form-check"><input asp-for="StrictLimit" class="form-check-input" /><label asp-for="StrictLimit" class="form-check-label">Never allow more than the limit</label></div>
+            <div class="form-text">Otherwise a slip over the limit can be saved with a reason.</div></div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div>
+            <div class="form-text">An inactive head no longer appears on employee records; limits already set are kept.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

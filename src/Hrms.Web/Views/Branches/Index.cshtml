@@ -1,0 +1,32 @@
+@model List<Branch>
+@{
+    ViewData["Title"] = "Branches";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>Branches &amp; sites</h1><p>Each branch's geofence decides where mobile check-ins are accepted.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add branch</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Branch</th><th>City</th><th>Geofence</th><th class="text-end">Employees</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var b in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = b.Id })">
+                    <td><span class="person-name">@b.Name</span> @if (b.IsHeadOffice) { <span class="badge badge-soft ms-1">Head office</span> } @if (b.Code is not null) { <span class="text-muted small ms-1">@b.Code</span> }</td>
+                    <td>@(b.City ?? "—")</td>
+                    <td>@if (b.HasGeofence) { <span class="chip"><i class="bi bi-bullseye text-success"></i>@b.GeofenceRadiusMeters m</span> } else { <span class="chip text-muted"><i class="bi bi-exclamation-circle text-warning"></i>Not set</span> }</td>
+                    <td class="text-end">@counts.GetValueOrDefault(b.Id)</td>
+                    <td>@if (b.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    <td class="text-end">
+                        <form asp-action="Delete" asp-route-id="@b.Id" method="post" data-confirm="Delete branch '@b.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

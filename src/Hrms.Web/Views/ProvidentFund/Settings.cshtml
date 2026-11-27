@@ -1,0 +1,32 @@
+@model ProvidentFundSettings
+@{
+    ViewData["Title"] = "Provident fund settings";
+    var deductions = (List<PayComponent>)ViewBag.Deductions;
+    var employer = (List<PayComponent>)ViewBag.Employer;
+    DateOnly? firstRun = ViewBag.FirstRun;
+}
+<partial name="_Tabs" />
+<form asp-action="Settings" method="post" class="card" style="max-width:720px">
+    <div class="card-header"><i class="bi bi-gear"></i> How the ledger is put together</div>
+    <div class="card-body row g-3">
+        <div class="col-md-6"><label class="form-label" for="employeeComponentId">Employee's contribution</label>
+            <select id="employeeComponentId" name="employeeComponentId" class="form-select">
+                <option value="">— Not set —</option>
+                @foreach (var c in deductions) { <option value="@c.Id" selected="@(c.Id == Model.EmployeeComponentId)">@c.Name (@c.Code)</option> }
+            </select>
+            <div class="form-text">The payslip deduction that goes into the fund.</div></div>
+        <div class="col-md-6"><label class="form-label" for="employerComponentId">Company's contribution</label>
+            <select id="employerComponentId" name="employerComponentId" class="form-select">
+                <option value="">The same as the employee's</option>
+                @foreach (var c in employer) { <option value="@c.Id" selected="@(c.Id == Model.EmployerComponentId)">@c.Name (@c.Code)@(c.IsActive ? "" : " · inactive")</option> }
+            </select>
+            <div class="form-text">Usually the company matches the employee's deduction.</div></div>
+        <div class="col-md-6"><label class="form-label" for="payrollFrom">Contributions from payroll from</label>
+            <input id="payrollFrom" name="payrollFrom" type="month" class="form-control" value="@Model.PayrollFrom?.ToString("yyyy-MM")" />
+            <div class="form-text">Earlier months come from the imported history.@(firstRun is { } f ? $" The first approved payroll in HRMS is {f:MMMM yyyy}." : "") Blank: every approved payroll.</div></div>
+        <div class="col-md-6"><label class="form-label" for="signatures">Signatures on the printed ledger</label>
+            <textarea id="signatures" name="signatures" class="form-control" rows="3">@Model.Signatures</textarea>
+            <div class="form-text">One per line, up to five.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

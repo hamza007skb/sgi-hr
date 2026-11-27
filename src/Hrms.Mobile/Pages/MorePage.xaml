@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.MorePage"
+               x:Name="page"
+               Title="More"
+               BackgroundColor="#F5F7FB">
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="12">
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 16" Padding="16">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                    <ContentView x:Name="AvatarHolder" VerticalOptions="Center" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                        <Label x:Name="Name" FontSize="18" FontAttributes="Bold" TextColor="#0F172A" />
+                        <Label x:Name="Code" TextColor="#64748B" FontSize="13" />
+                        <Label x:Name="Company" TextColor="#64748B" FontSize="13" />
+                        <Label Text="Change photo" TextColor="#4F46E5" FontSize="13" FontAttributes="Bold" Margin="0,6,0,0" Padding="0,4" AutomationId="changephoto">
+                            <Label.GestureRecognizers><TapGestureRecognizer Tapped="OnChangePhoto" /></Label.GestureRecognizers>
+                        </Label>
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16" AutomationId="payslips">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnPayslips" /></Border.GestureRecognizers>
+                <VerticalStackLayout>
+                    <Label Text="My payslips" FontAttributes="Bold" TextColor="#0F172A" />
+                    <Label Text="Every month's pay, earnings and deductions" FontSize="12" TextColor="#64748B" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16" AutomationId="providentfund">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnProvidentFund" /></Border.GestureRecognizers>
+                <VerticalStackLayout>
+                    <Label Text="Provident fund" FontAttributes="Bold" TextColor="#0F172A" />
+                    <Label Text="Your balance and the statement, year by year" FontSize="12" TextColor="#64748B" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16" AutomationId="loans">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnLoans" /></Border.GestureRecognizers>
+                <VerticalStackLayout>
+                    <Label Text="My loans" FontAttributes="Bold" TextColor="#0F172A" />
+                    <Label Text="What's outstanding, instalments left and repayments" FontSize="12" TextColor="#64748B" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnPerformance" /></Border.GestureRecognizers>
+                <Grid ColumnDefinitions="*,Auto">
+                    <VerticalStackLayout>
+                        <Label Text="My performance" FontAttributes="Bold" TextColor="#0F172A" />
+                        <Label Text="Goals, appraisals and feedback" FontSize="12" TextColor="#64748B" />
+                    </VerticalStackLayout>
+                    <Border x:Name="PerformanceBadge" Grid.Column="1" BackgroundColor="#DC2626" StrokeThickness="0" StrokeShape="RoundRectangle 10" Padding="10,2" VerticalOptions="Center" IsVisible="False">
+                        <Label x:Name="PerformanceCount" TextColor="White" FontAttributes="Bold" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnExpenses" /></Border.GestureRecognizers>
+                <VerticalStackLayout>
+                    <Label Text="My expenses" FontAttributes="Bold" TextColor="#0F172A" />
+                    <Label Text="Fuel, medical and other claims, and what's left" FontSize="12" TextColor="#64748B" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border x:Name="ApprovalsCard" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16" IsVisible="False">
+                <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnApprovals" /></Border.GestureRecognizers>
+                <Grid ColumnDefinitions="*,Auto">
+                    <VerticalStackLayout>
+                        <Label Text="Approvals" FontAttributes="Bold" TextColor="#0F172A" />
+                        <Label Text="Leave requests from your team" FontSize="12" TextColor="#64748B" />
+                    </VerticalStackLayout>
+                    <Border x:Name="ApprovalsBadge" Grid.Column="1" BackgroundColor="#DC2626" StrokeThickness="0" StrokeShape="RoundRectangle 10" Padding="10,2" VerticalOptions="Center">
+                        <Label x:Name="ApprovalsCount" TextColor="White" FontAttributes="Bold" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="Signed in as" FontSize="12" TextColor="#64748B" />
+                    <Label x:Name="Email" TextColor="#0F172A" />
+                    <Label Text="Server" FontSize="12" TextColor="#64748B" Margin="0,8,0,0" />
+                    <Label x:Name="Server" TextColor="#0F172A" />
+                    <Label x:Name="Version" FontSize="12" TextColor="#94A3B8" Margin="0,8,0,0" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Button Text="Sign out" Clicked="OnSignOut" BackgroundColor="White" TextColor="#B91C1C" BorderColor="#FECACA" BorderWidth="1" HeightRequest="48" CornerRadius="12" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:AppPage>

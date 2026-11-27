@@ -1,0 +1,21 @@
+@model PlatformRole
+@{
+    var isNew = Model.Id == 0;
+    ViewData["Title"] = isNew ? "New platform role" : Model.Name;
+}
+<partial name="_PlatformStaffTabs" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i>Back to platform roles</a>
+<div class="page-head"><div><h1>@(isNew ? "New platform role" : Model.Name)</h1>
+    <p>@(Model.IsLocked ? "Has everything on the platform and can't be changed." : "Tick what holders may do on the platform.")</p></div></div>
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" novalidate>
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+    <div class="card mb-3"><div class="card-body row g-3">
+        <div class="col-md-5"><label class="form-label req" for="name">Name</label><input id="name" name="name" value="@Model.Name" class="form-control" maxlength="100" disabled="@Model.IsLocked" placeholder="e.g. Support" /></div>
+        <div class="col-md-7"><label class="form-label" for="description">Description</label><input id="description" name="description" value="@Model.Description" class="form-control" maxlength="300" disabled="@Model.IsLocked" /></div>
+    </div></div>
+    <partial name="_PermissionGrid" model="new PermissionGridModel(Permissions.Platform, Permissions.Parse(Model.Permissions), Model.IsLocked)" />
+    @if (!Model.IsLocked)
+    {
+        <div class="d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Create role" : "Save role")</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+    }
+</form>

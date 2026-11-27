@@ -1,0 +1,60 @@
+@* The SGI-branded frame of the sign-in pages: the hero on the left, the page's card and the copyright on the right. *@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f1c4d" />
+    <title>@ViewData["Title"] · SGI HRMS</title>
+    <partial name="_Favicons" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/bootstrap-icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/login.css" asp-append-version="true" />
+</head>
+<body class="login-body">
+<div class="login-shell">
+    <section class="login-hero" aria-hidden="true">
+        <div class="login-aurora"><span></span><span></span><span></span></div>
+        <div class="login-grid"></div>
+        <div class="login-hero-inner">
+            <div class="login-badge"><img src="~/img/sgi-mark.png" alt="" /><span>SGI <b>HRMS</b></span></div>
+            <div>
+                <div class="login-eyebrow">Human Resource Management System</div>
+                <h1>People, time and pay, <span>in one place.</span></h1>
+                <p class="login-lead">One secure workspace for everyone at Security General Insurance, from joining day to payday.</p>
+                <div class="login-tiles">
+                    <div class="login-tile"><i class="bi bi-person-vcard"></i><div><b>Employee records</b><small>Profiles, documents and service history</small></div></div>
+                    <div class="login-tile"><i class="bi bi-fingerprint"></i><div><b>Attendance</b><small>Mobile app and biometric devices</small></div></div>
+                    <div class="login-tile"><i class="bi bi-cash-stack"></i><div><b>Payroll</b><small>Salary sheets, payslips and bank files</small></div></div>
+                    <div class="login-tile"><i class="bi bi-safe2"></i><div><b>Benefits</b><small>Leave, loans, expenses and provident fund</small></div></div>
+                </div>
+            </div>
+            <div class="login-trust"><i class="bi bi-shield-lock"></i> Encrypted connection · two-step verification · role-based access</div>
+        </div>
+    </section>
+
+    <section class="login-panel">
+        <div class="login-card">
+            <img class="login-logo" src="~/img/sgi-logo.png" alt="Security General Insurance Company Limited" width="320" height="215" />
+            @RenderBody()
+        </div>
+
+        <footer class="login-footer"><partial name="_Copyright" /></footer>
+    </section>
+</div>
+<script>
+(() => {
+    // Show the button busy while the form posts; Back from the next page shows it as it was left, so reset it then.
+    const busy = on => document.querySelectorAll('.login-submit').forEach(b => { b.classList.toggle('busy', on); b.disabled = false; });
+    // A page's own checks (client validation) may stop the post; then the button goes back to normal.
+    document.querySelectorAll('.login-card form').forEach(f => f.addEventListener('submit', e => {
+        busy(true);
+        setTimeout(() => e.defaultPrevented ? busy(false) : f.querySelectorAll('.login-submit').forEach(b => b.disabled = true));
+    }));
+    window.addEventListener('pageshow', () => busy(false));
+})();
+</script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

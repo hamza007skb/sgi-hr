@@ -1,0 +1,69 @@
+@model List<LeaveRequest>
+@using Hrms.Core.Contracts
+@{
+    ViewData["Title"] = "My leave";
+    var balances = (List<LeaveBalanceDto>)ViewBag.Balances;
+    int year = ViewBag.Year;
+    var types = balances.Select(b => (b.LeaveTypeId, b.LeaveType, b.AllowHalfDay));
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+<div class="page-head">
+    <div><h1>My leave @year</h1><p>Requests go to your manager for approval.</p></div>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#applyModal"><i class="bi bi-plus-lg me-1"></i>Apply for leave</button>
+</div>
+<div class="row g-3 mb-3">
+    @foreach (var b in balances)
+    {
+        <div class="col-6 col-lg-3">
+            <div class="card balance-card h-100"><div class="card-body">
+                <div class="small fw-semibold mb-2"><span class="leave-chip" style="background:@b.Color"></span>@b.LeaveType</div>
+                @if (b.Unlimited)
+                {
+                    <div class="big">@b.Used.ToString("0.#")</div><div class="small text-muted">days taken (@(b.IsPaid ? "paid" : "unpaid"))</div>
+                }
+                else
+                {
+                    <div class="big">@b.Available.ToString("0.#")</div>
+                    <div class="small text-muted">of @((b.Entitled + b.Adjustments).ToString("0.#")) available@(b.Pending > 0 ? $" · {b.Pending:0.#} pending" : "")</div>
+                    <div class="progress mt-2" style="height:6px"><div class="progress-bar" style="width:@(b.Entitled + b.Adjustments == 0 ? 0 : Math.Clamp(100 * (b.Used + b.Pending) / (b.Entitled + b.Adjustments), 0, 100))%;background:@b.Color"></div></div>
+                }
+            </div></div>
+        </div>
+    }
+</div>
+<div class="card">
+    <div class="card-header"><i class="bi bi-clock-history"></i> My requests</div>
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Type</th><th>Dates</th><th class="text-end">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr>
+                    <td><span class="leave-chip" style="background:@r.LeaveType?.Color"></span>@r.LeaveType?.Name</td>
+                    <td class="text-nowrap">@r.FromDate.ToString("dd MMM")@(r.ToDate != r.FromDate ? $" – {r.ToDate:dd MMM}" : "")@(r.IsHalfDay ? " (½)" : "")</td>
+                    <td class="text-end">@r.Days.ToString("0.#")</td>
+                    <td class="small text-muted">@r.Reason@if (r.DecisionNote is not null && r.Status != RequestStatus.Cancelled) { <div>“@r.DecisionNote” — @r.DecidedBy</div> }</td>
+                    <td><partial name="_LeaveStatus" model="r.Status" /></td>
+                    <td class="text-end">
+                        @if (r.Status == RequestStatus.Pending || (r.Status == RequestStatus.Approved && r.FromDate > today))
+                        {
+                            <form asp-action="CancelLeave" asp-route-id="@r.Id" method="post" data-confirm="Withdraw this request?"><button class="btn btn-sm btn-light text-danger">Withdraw</button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-calendar2"></i>No requests yet.</div> }
+    </div>
+</div>
+<div class="modal fade" id="applyModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <form asp-action="ApplyLeave" method="post" class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Apply for leave</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body row g-3"><partial name="_LeaveFields" model="types" /></div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Send request</button></div>
+        </form>
+    </div>
+</div>

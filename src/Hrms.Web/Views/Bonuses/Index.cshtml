@@ -1,0 +1,41 @@
+@model List<BonusRun>
+@{
+    ViewData["Title"] = "Bonuses";
+    var canManage = Access.Can(Permissions.PayrollManage);
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Bonuses</h1><p>A bonus for everyone at once: each person's gross salary × the number of bonuses, less their monthly income tax × the same number. People who left during the year are included pro rata to the days they worked. Change anyone's number of bonuses before approving.</p></div>
+</div>
+@if (canManage)
+{
+    <form asp-action="Create" method="post" class="card mb-3">
+        <div class="card-header"><i class="bi bi-plus-lg"></i> New bonus</div>
+        <div class="card-body"><partial name="_Settings" model="null" /></div>
+        <div class="card-body border-top"><button class="btn btn-primary"><i class="bi bi-calculator me-1"></i>Work it out</button></div>
+    </form>
+}
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Bonus</th><th>Branch</th><th class="text-end">Bonuses</th><th>Status</th><th class="text-end">Employees</th><th class="text-end">Amount</th><th class="text-end">Tax</th><th class="text-end">Net</th><th>Approved</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Run", new { id = r.Id })">
+                    <td><div class="person-name">@r.Title @r.Year</div><div class="person-sub">salary on @Ui.Date(r.SalaryOn)</div></td>
+                    <td>@(r.Branch?.Name ?? "All branches")</td>
+                    <td class="text-end">× @r.Bonuses.ToString("0.##")</td>
+                    <td><span class="badge @Ui.RunBadge(r.Status)">@r.Status</span>@if (r.PaidOn is { } p) { <span class="small text-muted ms-1">@Ui.Date(p)</span> }</td>
+                    <td class="text-end">@r.EmployeeCount</td>
+                    <td class="text-end">@Ui.Money(r.TotalAmount)</td>
+                    <td class="text-end">@Ui.Money(r.TotalTax)</td>
+                    <td class="text-end fw-semibold">@Ui.Money(r.TotalNet)</td>
+                    <td class="small">@(r.ApprovedBy is null ? "—" : $"{r.ApprovedBy}, {Ui.Date(r.ApprovedAtUtc?.ToLocalTime())}")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-gift"></i>No bonuses yet.</div> }
+    </div>
+</div>

@@ -1,0 +1,30 @@
+@model BonusRun?
+@using System.Globalization
+@{
+    // A new bonus: one month's gross for everyone, this year, salaries as of today.
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var branches = (List<Branch>)ViewBag.Branches;
+    var run = Model ?? new BonusRun { Year = today.Year, SalaryOn = today };
+    string Num(decimal? v) => v?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+}
+<div class="row g-3">
+    <div class="col-md-4"><label class="form-label req" for="Title">Bonus for</label>
+        <input id="Title" name="Title" value="@run.Title" maxlength="150" class="form-control" required placeholder="e.g. Eid ul Fitr bonus" /></div>
+    <div class="col-md-2"><label class="form-label req" for="Year">Year</label>
+        <input id="Year" name="Year" type="number" min="2000" max="2100" value="@run.Year" class="form-control" required /></div>
+    <div class="col-md-3"><label class="form-label" for="BranchId">Employees of</label>
+        <select id="BranchId" name="BranchId" class="form-select">
+            <option value="">All branches</option>
+            @foreach (var b in branches) { <option value="@b.Id" selected="@(b.Id == run.BranchId)">@b.Name</option> }
+        </select></div>
+    <div class="col-md-3"><label class="form-label req" for="SalaryOn">Salary as on</label>
+        <input id="SalaryOn" name="SalaryOn" type="date" value="@run.SalaryOn.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+    <div class="col-md-4"><label class="form-label req" for="Bonuses">Number of bonuses</label>
+        <div class="input-group">
+            <span class="input-group-text">Gross salary ×</span>
+            <input id="Bonuses" name="Bonuses" type="number" min="0.01" max="24" step="0.01" value="@Num(run.Bonuses)" class="form-control" required />
+        </div>
+        <div class="form-text">Pro rata to each person's days employed in the year; their monthly income tax is deducted the same way. Change the number or days for anyone on the sheet.</div></div>
+    <div class="col-md-8"><label class="form-label" for="Notes">Notes</label>
+        <input id="Notes" name="Notes" value="@run.Notes" maxlength="500" class="form-control" placeholder="Optional" /></div>
+</div>

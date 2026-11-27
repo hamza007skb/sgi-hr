@@ -1,0 +1,31 @@
+@model Hrms.Web.Controllers.PerformanceController.CycleForm
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New review cycle" : Model.Name;
+    var status = ViewBag.Status as CycleStatus? ?? CycleStatus.Draft;
+    var draft = status == CycleStatus.Draft;
+}
+<partial name="_Tabs" />
+<form asp-action="EditCycle" method="post" class="card" style="max-width:860px">
+    <input type="hidden" asp-for="Id" />
+    <div class="card-header"><i class="bi bi-arrow-repeat"></i> @(Model.Id == 0 ? "New review cycle" : "Edit review cycle")</div>
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger m-3 mb-0"></div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" maxlength="150" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="Type" class="form-label"></label><select asp-for="Type" asp-items="Ui.EnumOptions<CycleType>(Model.Type)" class="form-select"></select></div>
+        <div class="col-md-4"><label asp-for="PeriodStart" class="form-label req"></label><input asp-for="PeriodStart" type="date" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="PeriodEnd" class="form-label req"></label><input asp-for="PeriodEnd" type="date" class="form-control" /><span asp-validation-for="PeriodEnd" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="AppraisalTemplateId" class="form-label req"></label>
+            <select asp-for="AppraisalTemplateId" asp-items="ViewBag.Templates" class="form-select" disabled="@(!draft)"></select>
+            @if (!draft) { <input type="hidden" asp-for="AppraisalTemplateId" /> }
+            <span asp-validation-for="AppraisalTemplateId" class="field-validation-error"></span></div>
+        <div class="col-12">
+            <div class="form-check form-switch"><input asp-for="StartWithGoalSetting" class="form-check-input" role="switch" disabled="@(!draft)" /><label asp-for="StartWithGoalSetting" class="form-check-label"></label></div>
+            <div class="form-text">On: everyone first agrees their goals for the period with their manager. Off: reviews open straight away, rating the goals already agreed during the year.</div>
+        </div>
+        <div class="col-12"><div class="small fw-semibold">Deadlines <span class="text-muted fw-normal">(shown to people and in reminders; nothing locks automatically)</span></div></div>
+        <div class="col-md-4"><label asp-for="GoalSettingDue" class="form-label"></label><input asp-for="GoalSettingDue" type="date" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="SelfReviewDue" class="form-label"></label><input asp-for="SelfReviewDue" type="date" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="ManagerReviewDue" class="form-label"></label><input asp-for="ManagerReviewDue" type="date" class="form-control" /></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="@(Model.Id == 0 ? "Index" : "Cycle")" asp-route-id="@(Model.Id == 0 ? null : Model.Id)">Cancel</a></div>
+</form>

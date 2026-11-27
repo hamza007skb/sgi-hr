@@ -1,0 +1,27 @@
+@model List<Hrms.Web.Controllers.PlatformStaffController.Row>
+@{ ViewData["Title"] = "Platform staff"; }
+<partial name="_PlatformStaffTabs" />
+<div class="page-head">
+    <div><h1>Platform staff</h1><p>People who run the service for every company. They all sign in with two-step sign-in.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-person-plus me-1"></i> Add platform login</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Login</th><th>Platform roles</th><th>Last sign-in</th><th>Two-step</th><th>Status</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = r.User.Id })">
+                    <td><div class="person"><span class="avatar avatar-sm" style="--hue:@Ui.AvatarHue(r.User.FullName)">@Ui.Initials(r.User.FullName)</span><div><div class="person-name">@r.User.FullName</div><div class="person-sub">@r.User.Email</div></div></div></td>
+                    <td>@foreach (var role in r.Roles) { <span class="badge @(role.IsLocked ? "text-bg-dark" : "badge-soft") me-1">@role.Name</span> }
+                        @if (r.Roles.Count == 0) { <span class="badge text-bg-warning">No role</span> }</td>
+                    <td>@Ui.Date(r.User.LastLoginUtc)</td>
+                    <td>@if (r.User.TwoFactorEnabled) { <span class="badge text-bg-success"><i class="bi bi-shield-check"></i> On</span> } else { <span class="badge text-bg-warning">Not set up</span> }</td>
+                    <td>@if (r.User.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Switched off</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

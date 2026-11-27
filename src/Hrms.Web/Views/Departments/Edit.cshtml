@@ -1,0 +1,19 @@
+@model Hrms.Web.Controllers.DepartmentsController.Form
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add department" : Model.Name;
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" method="post" class="card" style="max-width:720px">
+    <input type="hidden" asp-for="Id" />
+    <div class="card-header"><i class="bi bi-diagram-3"></i> @(Model.Id == 0 ? "New department" : "Edit department")</div>
+    <div class="card-body row g-3">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="Code" class="form-label"></label><input asp-for="Code" class="form-control" /></div>
+        <div class="col-md-6"><label asp-for="ParentDepartmentId" class="form-label"></label><select asp-for="ParentDepartmentId" asp-items="ViewBag.Parents" class="form-select"><option value="">— None (top level) —</option></select><span asp-validation-for="ParentDepartmentId" class="field-validation-error"></span></div>
+        <div class="col-md-6"><label asp-for="HeadEmployeeId" class="form-label"></label><select asp-for="HeadEmployeeId" asp-items="ViewBag.Heads" class="form-select"><option value="">— Not set —</option></select></div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label"></label></div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

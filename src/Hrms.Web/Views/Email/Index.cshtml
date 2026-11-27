@@ -1,0 +1,108 @@
+@model List<EmailMessage>
+@using Hrms.Web.Services.Email
+@{
+    ViewData["Title"] = "Email";
+    var company = (Company)ViewBag.Company;
+    var o = (EmailOptions)ViewBag.Options;
+    var counts = (Dictionary<EmailStatus, int>)ViewBag.Counts;
+    var status = ViewBag.Status as EmailStatus?;
+    string Badge(EmailStatus s) => s switch { EmailStatus.Sent => "text-bg-success", EmailStatus.Failed => "text-bg-danger", EmailStatus.Sending => "text-bg-info", _ => "text-bg-warning" };
+}
+<partial name="_SetupTabs" />
+<div class="page-head"><div><h1>Email notifications</h1><p>What @company.Name sends automatically, and a log of every message.</p></div>
+    <form asp-action="Test" method="post"><button class="btn btn-light border"><i class="bi bi-send me-1"></i>Send me a test email</button></form></div>
+
+@if (o.NotSetUp)
+{
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-1"></i><strong>@company.Name's mail server isn't set up yet.</strong> Messages are logged but not delivered. The platform administrator sets it up under <em>Platform → Email settings</em>.</div>
+}
+else if (o.Mode == EmailMode.Disabled)
+{
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-1"></i><strong>Email sending is switched off for @company.Name.</strong> Messages are logged but not delivered. The platform administrator can switch it on under <em>Platform → Email settings</em>.</div>
+}
+else if (o.Mode == EmailMode.Smtp)
+{
+    <div class="small text-muted mb-3"><i class="bi bi-envelope-check me-1"></i>Emails are sent from <strong>@(string.IsNullOrWhiteSpace(o.FromName) ? company.Name : o.FromName)</strong> &lt;@o.FromAddress&gt;@(string.IsNullOrWhiteSpace(company.Email) ? "" : $"; replies go to {company.Email}").</div>
+}
+else if (o.Mode == EmailMode.Pickup)
+{
+    <div class="alert alert-info small"><i class="bi bi-folder2-open me-1"></i>Development mode: emails are written as files to <code>@EmailSender.PickupDirectory(o)</code> instead of being sent. Open them with Outlook or any mail program.</div>
+}
+@if (!string.IsNullOrWhiteSpace(o.RedirectAllTo))
+{
+    <div class="alert alert-warning small"><i class="bi bi-signpost-split me-1"></i>Every email is currently redirected to <strong>@o.RedirectAllTo</strong>, whoever it is addressed to. This is a development safety setting.</div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-4">
+        <form asp-action="Settings" method="post" class="card">
+            <div class="card-header"><i class="bi bi-bell"></i> Which emails to send</div>
+            <div class="card-body">
+                @foreach (var (cat, label, detail) in Hrms.Web.Controllers.EmailController.Choices)
+                {
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" name="enabled" value="@((int)cat)" id="cat-@((int)cat)" checked="@(!company.DisabledEmails.HasFlag(cat))" />
+                        <label class="form-check-label" for="cat-@((int)cat)"><span class="fw-semibold">@label</span><div class="small text-muted">@detail</div></label>
+                    </div>
+                }
+                <div class="small text-muted mb-3"><i class="bi bi-lock me-1"></i>Account emails (welcome and password reset) are always sent.</div>
+                <button class="btn btn-primary">Save</button>
+            </div>
+        </form>
+    </div>
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header justify-content-between flex-wrap">
+                <span><i class="bi bi-envelope"></i> Sent and queued</span>
+                <div class="btn-group btn-group-sm">
+                    <a class="btn @(status is null ? "btn-primary" : "btn-light border")" asp-action="Index">All</a>
+                    @foreach (var s in new[] { EmailStatus.Pending, EmailStatus.Sent, EmailStatus.Failed })
+                    {
+                        <a class="btn @(status == s ? "btn-primary" : "btn-light border")" asp-action="Index" asp-route-status="@s">@s <span class="badge text-bg-light">@counts.GetValueOrDefault(s)</span></a>
+                    }
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead><tr><th>To</th><th>Subject</th><th>Status</th><th>When</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var m in Model)
+                    {
+                        <tr>
+                            <td class="small"><div class="fw-semibold text-dark">@(m.ToName ?? m.ToAddress)</div><div class="text-muted">@m.ToAddress</div>@if (m.RedirectedTo is not null) { <div class="text-warning-emphasis">→ @m.RedirectedTo</div> }</td>
+                            <td class="small">@m.Subject @if (m.AttachmentName is not null) { <i class="bi bi-calendar-event text-muted ms-1" title="Calendar invitation attached"></i> }
+                                @if (m.LastError is not null && m.Status != EmailStatus.Sent) { <div class="text-danger mt-1">@m.LastError</div> }</td>
+                            <td><span class="badge @Badge(m.Status)">@m.Status</span>@if (m.Attempts > 1) { <div class="small text-muted">@m.Attempts tries</div> }</td>
+                            <td class="small text-nowrap">@((m.SentAtUtc ?? m.CreatedAtUtc).ToLocalTime().ToString("dd MMM HH:mm"))</td>
+                            <td class="text-end text-nowrap">
+                                <button type="button" class="btn btn-sm btn-light" data-bs-toggle="modal" data-bs-target="#previewModal" data-src="@Url.Action("Preview", new { id = m.Id })" data-subject="@m.Subject" title="Preview"><i class="bi bi-eye"></i></button>
+                                @if (m.Status == EmailStatus.Failed) { <form asp-action="Retry" asp-route-id="@m.Id" method="post" class="d-inline"><button class="btn btn-sm btn-light border">Retry</button></form> }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.Count == 0) { <div class="empty"><i class="bi bi-envelope"></i>No emails yet.</div> }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="previewModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="previewTitle">Preview</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body p-0"><iframe id="previewFrame" sandbox="" title="Email preview" style="width:100%;height:70vh;border:0"></iframe></div>
+    </div>
+</div></div>
+@section Scripts {
+    <script>
+        // srcdoc in a fully sandboxed frame: the email's HTML can't run scripts or reach this page.
+        document.getElementById("previewModal").addEventListener("show.bs.modal", async e => {
+            const frame = document.getElementById("previewFrame");
+            document.getElementById("previewTitle").textContent = e.relatedTarget.dataset.subject;
+            frame.srcdoc = "<p style='font-family:sans-serif;color:#64748b;padding:20px'>Loading…</p>";
+            const res = await fetch(e.relatedTarget.dataset.src);
+            frame.srcdoc = res.ok ? await res.text() : "<p style='font-family:sans-serif;padding:20px'>Could not load the email.</p>";
+        });
+    </script>
+}

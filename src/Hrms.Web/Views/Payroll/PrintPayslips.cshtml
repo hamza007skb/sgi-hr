@@ -1,0 +1,31 @@
+@model (PayrollRun Run, List<Payslip> Slips)
+@{
+    var (run, slips) = Model;
+    string filter = ViewBag.Filter;
+    ViewData["Title"] = $"Payslips {Hrms.Web.Controllers.PayrollController.RunName(run)}" + (filter.Length > 0 ? $" · {filter}" : "");
+    ViewData["HrView"] = false; // the printed copy is the employee's: no payroll notes
+}
+@section Head {
+    <style>
+        @@media print {
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .payslip { box-shadow: none !important; border: 0 !important; margin: 0 !important; }
+            .payslip + .payslip { break-before: page; }
+        }
+        .payslip { max-width: 860px; margin-bottom: 24px; }
+        .payslip table td, .payslip table th { padding: 6px 10px; }
+        .payslip .net { background: var(--brand-50); border-radius: 10px; }
+    </style>
+}
+<div class="d-flex gap-2 mb-3 no-print align-items-center flex-wrap">
+    <a class="btn btn-light border" asp-action="Run" asp-route-id="@run.Id"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <button class="btn btn-primary" onclick="window.print()" disabled="@(slips.Count == 0)"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+    <span class="text-muted small">@slips.Count payslip(s)@(filter.Length > 0 ? $" · {filter}" : ""), one to a page, by branch and department. Held payslips are left out.</span>
+</div>
+@foreach (var slip in slips)
+{
+    <partial name="~/Views/Payroll/_PayslipBody.cshtml" model="slip" view-data="ViewData" />
+}
+@if (slips.Count == 0) { <div class="empty"><i class="bi bi-receipt"></i>No payslips to print.</div> }

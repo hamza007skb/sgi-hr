@@ -1,0 +1,180 @@
+@model Hrms.Web.Controllers.PlatformSettingsController.EmailForm
+@using Hrms.Web.Services.Email
+@{
+    ViewData["Title"] = "Email settings";
+    var saved = (Hrms.Web.Data.EmailSettingsRecord?)ViewBag.Saved;
+    var fromFile = ViewBag.FromFile is true;
+    var hasPassword = ViewBag.HasPassword is true;
+    var unreadable = ViewBag.PasswordUnreadable is true;
+    string? redirect = ViewBag.RedirectAllTo;
+    var recent = (Dictionary<EmailStatus, int>)ViewBag.Recent;
+    var rows = (List<Hrms.Web.Controllers.PlatformSettingsController.EmailRow>)ViewBag.Rows;
+    var row = (Hrms.Web.Controllers.PlatformSettingsController.EmailRow)ViewBag.Row;
+    var isPlatform = row.CompanyId is null;
+    (string Text, string Css) Status(Hrms.Web.Controllers.PlatformSettingsController.EmailRow r) => r.Saved switch
+    {
+        null when r.CompanyId is null => ("Configuration file", "text-bg-light border"),
+        null => ("Not set up", "text-bg-danger"),
+        { Mode: EmailMode.Disabled } => ("Off", "text-bg-secondary"),
+        { Mode: EmailMode.Pickup } => ("Folder", "text-bg-info"),
+        var s => (s.Host ?? "Mail server", "text-bg-success")
+    };
+}
+<div class="page-head">
+    <div><h1>Email settings</h1><p>Each company sends its emails (sign-in details, password resets, leave and attendance notices, payslip alerts and hiring emails) through its own mail server and mailbox. Nothing is shared between companies.</p></div>
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <label for="whose" class="form-label mb-0 fw-semibold">Mail server of</label>
+    <select id="whose" class="form-select w-auto" onchange="location.href=this.value">
+        @foreach (var r in rows)
+        {
+            var url = r.CompanyId is { } cid ? Url.Action("Email", new { companyId = cid }) : Url.Action("Email", new { platform = true });
+            <option value="@url" selected="@(r.CompanyId == row.CompanyId)">@r.Name@(r.IsActive ? "" : " (inactive)") · @Status(r).Text</option>
+        }
+    </select>
+</div>
+@if (isPlatform)
+{
+    <div class="alert alert-light border small"><i class="bi bi-shield-lock me-1"></i>The platform's own mail server: used only for emails to platform staff (their sign-in details and password resets). Companies never use it.</div>
+}
+else if (saved is null)
+{
+    <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i><strong>@row.Name has no mail server yet</strong>, so its emails are recorded but not sent. Enter its mail server below.</div>
+}
+@if (fromFile)
+{
+    <div class="alert alert-light border small"><i class="bi bi-file-earmark-code me-1"></i>These values come from the server's configuration file. Once you save here, this page is what counts.</div>
+}
+else if (saved is not null)
+{
+    <div class="small text-muted mb-3">Last changed @Ui.Date(saved.UpdatedAtUtc ?? saved.CreatedAtUtc)@(saved.UpdatedBy is null ? "" : $" by {saved.UpdatedBy}").</div>
+}
+@if (redirect is not null)
+{
+    <div class="alert alert-warning small"><i class="bi bi-sign-turn-right me-1"></i>This server's configuration sends <strong>every</strong> email to <code>@redirect</code> instead of the real recipient (a safety net for test servers). Remove <code>Email:RedirectAllTo</code> from the configuration on a live server.</div>
+}
+<div class="row g-3">
+<div class="col-xl-8">
+<form asp-action="Email" method="post" id="emailForm" novalidate>
+    <input type="hidden" asp-for="CompanyId" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-envelope-at"></i> Sending: @row.Name</div>
+        <div class="card-body">
+            <div class="row g-2">
+                @foreach (var (mode, title, text) in new[]
+                {
+                    (EmailMode.Smtp, "Send through a mail server", "Microsoft 365, Google Workspace or your own mail server (SMTP)."),
+                    (EmailMode.Disabled, "Off", "Nothing is sent. Emails are still recorded, so you can see what would have gone out."),
+                    (EmailMode.Pickup, "Save to a folder", "For testing: each email is written as a file on the server instead of being sent."),
+                })
+                {
+                    <div class="col-md-4"><label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block">
+                        <input class="form-check-input" type="radio" name="Mode" value="@mode" checked="@(Model.Mode == mode)" />
+                        <span class="fw-semibold">@title</span><span class="d-block small text-muted">@text</span></label></div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3 smtp-only">
+        <div class="card-header justify-content-between flex-wrap gap-2"><span><i class="bi bi-hdd-network"></i> Mail server</span>
+            <span class="d-flex gap-1 flex-wrap">
+                <button type="button" class="btn btn-sm btn-light border" data-preset="smtp.office365.com|587|StartTls">Microsoft 365</button>
+                <button type="button" class="btn btn-sm btn-light border" data-preset="smtp.gmail.com|587|StartTls">Gmail / Google</button>
+            </span></div>
+        <div class="card-body row g-3">
+            <div class="col-md-6"><label asp-for="Host" class="form-label req"></label><input asp-for="Host" class="form-control" placeholder="e.g. smtp.office365.com" /><span asp-validation-for="Host" class="field-validation-error"></span></div>
+            <div class="col-md-2"><label asp-for="Port" class="form-label"></label><input asp-for="Port" class="form-control" type="number" min="1" max="65535" /><span asp-validation-for="Port" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="Security" class="form-label">Encryption</label>
+                <select asp-for="Security" class="form-select">
+                    <option value="@SmtpSecurity.Auto">Automatic</option>
+                    <option value="@SmtpSecurity.StartTls">STARTTLS (port 587)</option>
+                    <option value="@SmtpSecurity.SslOnConnect">SSL/TLS (port 465)</option>
+                    <option value="@SmtpSecurity.None">None (internal relay only)</option>
+                </select></div>
+            <div class="col-md-6"><label asp-for="Username" class="form-label"></label><input asp-for="Username" class="form-control" autocomplete="off" placeholder="Usually the mailbox address" />
+                <div class="form-text">Leave blank for a relay that doesn't ask for a login.</div></div>
+            <div class="col-md-6"><label asp-for="Password" class="form-label">Password</label>
+                <input asp-for="Password" class="form-control" type="password" autocomplete="new-password" placeholder="@(hasPassword ? "Saved: leave blank to keep it" : "Not set")" />
+                @if (unreadable)
+                {
+                    <div class="small text-danger mt-1"><i class="bi bi-exclamation-triangle me-1"></i>The saved password can't be read on this server any more. Enter it again.</div>
+                }
+                else if (hasPassword)
+                {
+                    <div class="form-check mt-1"><input asp-for="ClearPassword" class="form-check-input" /><label asp-for="ClearPassword" class="form-check-label small">Remove the saved password</label></div>
+                }
+                <div class="form-text">Stored encrypted and never shown again. Microsoft 365 and Gmail with two-step sign-in need an <em>app password</em>.</div></div>
+        </div>
+    </div>
+
+    <div class="card mb-3 sending-only">
+        <div class="card-header"><i class="bi bi-person-badge"></i> Sender</div>
+        <div class="card-body row g-3">
+            <div class="col-md-6"><label asp-for="FromAddress" class="form-label req"></label><input asp-for="FromAddress" class="form-control" type="email" placeholder="e.g. hr@company.com" /><span asp-validation-for="FromAddress" class="field-validation-error"></span>
+                <div class="form-text">Must be a mailbox the login above may send as.</div></div>
+            <div class="col-md-6"><label asp-for="FromName" class="form-label"></label><input asp-for="FromName" class="form-control" placeholder="@row.Name" />
+                <div class="form-text">The name people see the email from, e.g. "@row.Name HR".@(isPlatform ? "" : " Replies go to the company's own email address (Company settings).")</div></div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+            <button class="btn btn-primary" name="test" value="false"><i class="bi bi-check2 me-1"></i>Save</button>
+            <div class="sending-only d-flex flex-wrap gap-2 align-items-end ms-md-auto">
+                <div><label asp-for="TestTo" class="form-label small mb-1"></label><input asp-for="TestTo" class="form-control" type="email" style="min-width:240px" /><span asp-validation-for="TestTo" class="field-validation-error"></span></div>
+                <button class="btn btn-outline-primary" name="test" value="true"><i class="bi bi-send me-1"></i>Save and send a test email</button>
+            </div>
+        </div>
+    </div>
+</form>
+</div>
+<div class="col-xl-4">
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-activity"></i> @row.Name: last 7 days</div>
+        <div class="card-body small">
+            @if (recent.Count == 0) { <span class="text-muted">No emails in the last week.</span> }
+            else
+            {
+                foreach (var (status, count) in recent.OrderBy(x => x.Key))
+                {
+                    <div class="d-flex justify-content-between"><span>@status.Humanize()</span><strong>@count</strong></div>
+                }
+                @if (recent.GetValueOrDefault(EmailStatus.Failed) > 0)
+                {
+                    <div class="text-muted mt-2">@(isPlatform ? "Failed platform emails are not resent; ask for a new password reset once sending works." : "Failed emails can be resent from the company's Setup → Email page once sending works.")</div>
+                }
+            }
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><i class="bi bi-lightbulb"></i> Common setups</div>
+        <div class="card-body small">
+            <p class="mb-2"><strong>Microsoft 365:</strong> smtp.office365.com, port 587, STARTTLS, the mailbox address and its password. The mailbox needs <em>Authenticated SMTP</em> allowed (Microsoft 365 admin centre → user → Mail → Manage email apps).</p>
+            <p class="mb-2"><strong>Gmail / Google Workspace:</strong> smtp.gmail.com, port 587, STARTTLS, and an <em>app password</em> (Google account → Security → App passwords).</p>
+            <p class="mb-0"><strong>Your own server:</strong> ask your email administrator for the SMTP host, port and a mailbox HRMS may send from.</p>
+        </div>
+    </div>
+</div>
+</div>
+@section Scripts {
+<script>
+(() => {
+    const form = document.getElementById("emailForm");
+    const show = () => {
+        const mode = form.querySelector("input[name=Mode]:checked")?.value;
+        form.querySelectorAll(".smtp-only").forEach(e => e.hidden = mode !== "@EmailMode.Smtp");
+        form.querySelectorAll(".sending-only").forEach(e => e.hidden = mode === "@EmailMode.Disabled");
+    };
+    form.addEventListener("change", show);
+    form.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+        const [host, port, security] = b.dataset.preset.split("|");
+        form.querySelector("[name=Host]").value = host;
+        form.querySelector("[name=Port]").value = port;
+        form.querySelector("[name=Security]").value = security;
+    }));
+    show();
+})();
+</script>
+}

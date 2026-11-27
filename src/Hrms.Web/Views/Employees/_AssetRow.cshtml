@@ -1,0 +1,22 @@
+@model AssetRow
+@{
+    var p = $"Assets[{Model.Index}]";
+    var r = Model.Row;
+    // Errors come back keyed by the field's name; a row copied from the template has none.
+    string Css(string field) => ViewData.ModelState.TryGetValue($"{p}.{field}", out var s) && s.Errors.Count > 0 ? "form-control input-validation-error" : "form-control";
+    IHtmlContent Message(string field) => Html.ValidationMessage($"{p}.{field}", null, new { @class = "field-validation-error" });
+    string Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd") ?? "";
+}
+<div class="asset-row border rounded-3 p-3 mb-2" data-asset-row>
+    <input type="hidden" name="@(p).Id" value="@r.Id" data-field="Id" />
+    <div class="row g-2 align-items-start">
+        <div class="col-6 col-md-2"><label class="form-label small">Asset</label><input name="@(p).Category" value="@r.Category" data-field="Category" class="@Css("Category")" list="assetCategories" maxlength="50" placeholder="e.g. Mobile" />@Message("Category")</div>
+        <div class="col-6 col-md-4"><label class="form-label small">Name</label><input name="@(p).Name" value="@r.Name" data-field="Name" class="@Css("Name")" maxlength="150" placeholder="e.g. Redmi Note 13" />@Message("Name")</div>
+        <div class="col-6 col-md-2"><label class="form-label small">Purchase</label><input type="date" name="@(p).PurchaseDate" value="@Iso(r.PurchaseDate)" data-field="PurchaseDate" class="@Css("PurchaseDate")" />@Message("PurchaseDate")</div>
+        <div class="col-6 col-md-2"><label class="form-label small">Due</label><input type="date" name="@(p).DueDate" value="@Iso(r.DueDate)" data-field="DueDate" class="@Css("DueDate")" title="When it is due for replacement" />@Message("DueDate")</div>
+        <div class="col-12 col-md-2"><label class="form-label small">Asset code</label><input name="@(p).AssetCode" value="@r.AssetCode" data-field="AssetCode" class="@Css("AssetCode")" maxlength="50" placeholder="e.g. 01-0001-0169" />@Message("AssetCode")</div>
+    </div>
+    <div class="text-end mt-2">
+        <button type="button" class="btn btn-sm btn-light text-danger" data-remove-asset><i class="bi bi-trash me-1"></i>Remove</button>
+    </div>
+</div>

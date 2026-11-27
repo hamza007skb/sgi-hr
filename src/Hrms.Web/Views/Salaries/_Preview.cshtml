@@ -1,0 +1,23 @@
+@model Hrms.Core.Payroll.PayResult
+<div class="row g-3">
+    <div class="col-md-6">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Earnings</th><th></th></tr></thead>
+            <tbody>@foreach (var l in Model.Lines.Where(l => l.Kind == ComponentKind.Earning)) { <tr><td>@l.Name</td><td class="text-end">@Ui.Money(l.Amount)</td></tr> }</tbody>
+            <tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">@Ui.Money(Model.TotalEarnings)</td></tr></tfoot>
+        </table>
+    </div>
+    <div class="col-md-6">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Deductions</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var l in Model.Lines.Where(l => l.Kind == ComponentKind.Deduction)) { <tr><td>@l.Name</td><td class="text-end">@Ui.Money(l.Amount)</td></tr> }
+            @if (!Model.Lines.Any(l => l.Kind == ComponentKind.Deduction)) { <tr><td colspan="2" class="text-muted">None</td></tr> }
+            </tbody>
+            <tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">@Ui.Money(Model.TotalDeductions)</td></tr></tfoot>
+        </table>
+    </div>
+</div>
+<div class="d-flex justify-content-between mt-3 p-3 rounded" style="background:var(--brand-50)"><span>Net pay</span><strong class="fs-5">@Ui.Money(Model.NetPay)</strong></div>
+@if (Model.EmployerContributions > 0) { <div class="small text-muted mt-2">Employer contributions: @Ui.Money(Model.EmployerContributions)</div> }
+@foreach (var w in Model.Warnings) { <div class="small text-warning-emphasis mt-1">@w</div> }

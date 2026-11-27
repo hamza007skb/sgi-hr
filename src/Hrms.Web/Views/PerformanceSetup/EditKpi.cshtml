@@ -1,0 +1,22 @@
+@model Kpi
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add KPI" : Model.Name;
+}
+<partial name="~/Views/Performance/_Tabs.cshtml" />
+<form asp-action="EditKpi" asp-route-id="@Model.Id" method="post" class="card" style="max-width:820px">
+    <div class="card-header"><i class="bi bi-speedometer2"></i> @(Model.Id == 0 ? "New KPI" : "Edit KPI")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" maxlength="200" placeholder="e.g. Claims settled within SLA" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="DepartmentId" class="form-label">Department</label><select asp-for="DepartmentId" asp-items="ViewBag.Departments" class="form-select"><option value="">Any department</option></select><span asp-validation-for="DepartmentId" class="field-validation-error"></span></div>
+        <div class="col-12"><label asp-for="Formula" class="form-label">How it's measured</label><input asp-for="Formula" class="form-control" maxlength="500" placeholder="e.g. Claims settled within 15 days ÷ claims settled × 100" /></div>
+        <div class="col-md-3"><label asp-for="Unit" class="form-label"></label><select asp-for="Unit" asp-items="Ui.EnumOptions<KpiUnit>(Model.Unit)" class="form-select"></select></div>
+        <div class="col-md-3"><label asp-for="Direction" class="form-label">Better when</label><select asp-for="Direction" class="form-select">
+            <option value="@((int)KpiDirection.HigherIsBetter)">Higher (e.g. sales)</option><option value="@((int)KpiDirection.LowerIsBetter)">Lower (e.g. days to settle)</option></select></div>
+        <div class="col-md-3"><label asp-for="DefaultTarget" class="form-label">Usual target</label><input asp-for="DefaultTarget" asp-format="{0:0.##}" type="number" step="any" class="form-control" placeholder="Set per goal" /><span asp-validation-for="DefaultTarget" class="field-validation-error"></span></div>
+        <div class="col-md-3"><label asp-for="Perspective" class="form-label"></label><select asp-for="Perspective" asp-items="Ui.EnumOptions<ScorecardPerspective>(Model.Perspective)" class="form-select"></select></div>
+        <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="2" maxlength="1000"></textarea></div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div>
+            <div class="form-text">An inactive KPI can't be picked for new goals; goals already set against it keep it.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Kpis">Cancel</a></div>
+</form>

@@ -1,0 +1,87 @@
+@model Hrms.Core.Contracts.MyLoansDto
+@using Hrms.Core.Contracts
+@{
+    ViewData["Title"] = "My loans";
+    string M(decimal v) => $"{Model.Currency} {Ui.Money(v)}";
+    var active = Model.Loans.Where(l => l.Status == LoanStatus.Active).ToList();
+    var repaid = Model.Loans.Where(l => l.Status != LoanStatus.Active).ToList();
+}
+<div class="page-head"><div><h1>My loans</h1><p>What's outstanding, the monthly instalment and how many are left, and every repayment. HR gives loans; ask them about a new one or paying one off early.</p></div></div>
+
+<div class="md-tiles mb-3">
+    <div class="md-tile t-blue">
+        <div class="md-tile-head"><span class="md-icon"><i class="bi bi-wallet2"></i></span><div class="md-tile-title">Salary loans</div></div>
+        <div class="md-amount">@M(Model.SalaryOutstanding)</div>
+        <div class="md-tile-foot">@(Model.SalaryOutstanding > 0 ? "Outstanding" : "Nothing outstanding")</div>
+    </div>
+    <div class="md-tile t-purple">
+        <div class="md-tile-head"><span class="md-icon"><i class="bi bi-bank"></i></span><div class="md-tile-title">Provident fund loans</div></div>
+        <div class="md-amount">@M(Model.ProvidentFundOutstanding)</div>
+        <div class="md-tile-foot">@(Model.ProvidentFundOutstanding > 0 ? "Outstanding" : "Nothing outstanding")</div>
+    </div>
+</div>
+
+@if (Model.Loans.Count == 0)
+{
+    <div class="card"><div class="empty"><i class="bi bi-wallet2"></i>You have no loans. Loans HR gives you, and their repayments, appear here.</div></div>
+}
+
+@foreach (var (title, list) in new[] { ("Being repaid", active), ("Repaid", repaid) })
+{
+    if (list.Count == 0) { continue; }
+    <h2 class="h6 text-muted text-uppercase mt-4 mb-2">@title</h2>
+    <div class="row g-3">
+        @foreach (var l in list)
+        {
+            var color = l.FromProvidentFund ? "#7c3aed" : "#2563eb";
+            var share = l.Amount > 0 ? Math.Clamp(l.Recovered / l.Amount, 0, 1) : 1;
+            <div class="col-xl-6">
+                <div class="card h-100">
+                    <div class="card-header justify-content-between">
+                        <span><i class="bi @(l.FromProvidentFund ? "bi-bank" : "bi-wallet2")" style="color:@color"></i> @l.Type <span class="small text-muted fw-normal">· @(l.FromProvidentFund ? "from your provident fund" : "salary loan")</span></span>
+                        @if (l.Status == LoanStatus.Active) { <span class="md-pill" style="background:#dbeafe;color:#1e40af">Active</span> }
+                        else { <span class="md-pill" style="background:#dcfce7;color:#166534">Repaid</span> }
+                    </div>
+                    <div class="card-body">
+                        <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                            <span class="fs-4 fw-bold" style="color:@(l.Balance > 0 ? color : "#16a34a")">@M(l.Balance)</span>
+                            <span class="text-muted">left of @M(l.Amount)</span>
+                        </div>
+                        <div class="md-progress my-2"><div class="md-track"><div style="width:@((share * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%;background:@(l.Status == LoanStatus.Active ? color : "#16a34a")"></div></div><span>@share.ToString("P0")</span></div>
+                        <dl class="md-rows">
+                            <dt>Repaid so far</dt><dd>@M(l.Recovered)</dd>
+                            <dt>Monthly instalment</dt><dd>@M(l.Installment)</dd>
+                            @if (l.InstallmentsLeft > 0)
+                            {
+                                <dt>Instalments left</dt><dd>@l.InstallmentsLeft@(l.LastInstallmentMonth is { } last ? $", the last in {last:MMMM yyyy}" : "")</dd>
+                            }
+                            @if (l.DisbursedOn is { } paid) { <dt>Paid to you</dt><dd>@Ui.Date(paid)</dd> }
+                            <dt>Deductions from</dt><dd>@l.StartMonth.ToString("MMMM yyyy")</dd>
+                            @if (l.Reason is not null) { <dt>Reason</dt><dd>@l.Reason</dd> }
+                        </dl>
+                        @if (l.Repayments.Count == 0)
+                        {
+                            <div class="small text-muted mt-3">No instalments taken yet.</div>
+                        }
+                        else
+                        {
+                            <details class="mt-3">
+                                <summary class="small fw-semibold" style="color:var(--brand);cursor:pointer">Repayments (@l.Repayments.Count)</summary>
+                                <table class="table md-table mt-2 mb-0">
+                                    <thead><tr><th>Date</th><th>How</th><th class="text-end">Amount</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var r in l.Repayments)
+                                        {
+                                            <tr><td class="text-nowrap">@Ui.Date(r.Date)</td><td>@(r.Note ?? (r.FromPayroll ? "From your salary" : "Paid outside payroll"))</td><td class="text-end">@Ui.Money(r.Amount)</td></tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </details>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+<div class="small text-muted mt-3">Instalments are taken from your salary each month once payroll is approved.@if (Model.ProvidentFundOutstanding > 0 || Model.Loans.Any(l => l.FromProvidentFund)) { <text> Provident fund loans also show on <a asp-action="ProvidentFund">My provident fund</a>.</text> }</div>

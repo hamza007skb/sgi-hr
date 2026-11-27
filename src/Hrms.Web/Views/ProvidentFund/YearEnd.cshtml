@@ -1,0 +1,37 @@
+@model List<(Employee Employee, decimal Balance, decimal Already)>
+@{
+    ViewData["Title"] = "Year-end profit";
+    DateOnly date = ViewBag.Date;
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Year-end profit</h1><p>Each member's profit for the year, and any markup on their provident fund loan, posted on one date (usually 30 June). Leave a box blank to skip it.</p></div>
+    <form method="get" class="d-flex gap-2 align-items-end">
+        <div><label class="form-label small mb-0" for="pick">Date</label><input id="pick" name="date" type="date" class="form-control" value="@date.ToString("yyyy-MM-dd")" /></div>
+        <button class="btn btn-light border">Change</button>
+    </form>
+</div>
+<form asp-action="YearEnd" method="post" class="card" data-confirm="Post the profit and markup entered, dated @Ui.Date(date)?">
+    <input type="hidden" name="date" value="@date.ToString("yyyy-MM-dd")" />
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Employee</th><th class="text-end">Balance on @Ui.Date(date)</th><th style="width:170px">Profit</th><th style="width:170px">Loan markup</th></tr></thead>
+            <tbody>
+            @foreach (var (e, balance, already) in Model)
+            {
+                <tr>
+                    <td><div class="person-name">@e.FullName</div><div class="person-sub">@e.EmployeeCode@(e.Branch is { } b ? $" · {b.Name}" : "")@(already > 0 ? $" · profit {Ui.Money(already)} already posted on this date" : "")</div></td>
+                    <td class="text-end">@Ui.Money(balance)</td>
+                    <td><input name="profit[@e.Id]" type="number" min="0" step="any" inputmode="decimal" class="form-control form-control-sm text-end" /></td>
+                    <td><input name="markup[@e.Id]" type="number" min="0" step="any" inputmode="decimal" class="form-control form-control-sm text-end" /></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-safe2"></i>No provident fund members yet.</div> }
+    </div>
+    @if (Model.Count > 0)
+    {
+        <div class="card-body border-top d-flex justify-content-end"><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Post on @Ui.Date(date)</button></div>
+    }
+</form>

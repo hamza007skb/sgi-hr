@@ -1,0 +1,26 @@
+@model Hrms.Web.Controllers.PayslipUnlockModel
+@{
+    ViewData["Title"] = $"Payslip {Model.Month:MMMM yyyy}";
+}
+<div class="mb-3"><a class="btn btn-light border" asp-action="Payslips"><i class="bi bi-arrow-left me-1"></i>My payslips</a></div>
+<div class="card mx-auto" style="max-width:440px">
+    <div class="card-body p-4 text-center">
+        <div class="mb-3"><span class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width:56px;height:56px;background:var(--brand-50)"><i class="bi bi-shield-lock fs-3" style="color:var(--brand)"></i></span></div>
+        <h1 class="h5 mb-1">Payslip for @Model.Month.ToString("MMMM yyyy")</h1>
+        <p class="text-muted small mb-4">Your payslip is protected. Enter your date of birth as <strong>DDMMYY</strong> to open it, for example <strong>250890</strong> for 25 August 1990.</p>
+        @if (Model.Message is not null)
+        {
+            <div class="alert @(Model.CanTry ? "alert-warning" : "alert-danger") small text-start">@Model.Message</div>
+        }
+        @if (Model.CanTry)
+        {
+            <form asp-action="Payslip" asp-route-id="@Model.Id" method="post" autocomplete="off">
+                <input name="pin" class="form-control form-control-lg text-center mb-3" style="letter-spacing:.4em" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                       placeholder="DDMMYY" aria-label="Date of birth as DDMMYY" autofocus required type="password" />
+                <button class="btn btn-primary w-100"><i class="bi bi-unlock me-1"></i>Open payslip</button>
+            </form>
+        }
+        <div class="small text-muted mt-3">The PDF download opens with the same date of birth.
+            <a asp-action="PayslipPdf" asp-route-id="@Model.Id"><i class="bi bi-file-earmark-lock"></i> Download PDF</a></div>
+    </div>
+</div>

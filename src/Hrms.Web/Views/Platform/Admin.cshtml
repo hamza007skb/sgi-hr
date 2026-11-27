@@ -1,0 +1,36 @@
+@model Hrms.Web.Controllers.PlatformController.AdminForm
+@{
+    var company = (Company)ViewBag.Company;
+    var isNew = Model.UserId is null;
+    ViewData["Title"] = isNew ? "Add administrator" : $"Edit {Model.FullName}";
+}
+<a class="back-link" asp-action="Edit" asp-route-id="@company.Id"><i class="bi bi-arrow-left"></i>Back to @company.Name</a>
+<div class="page-head">
+    <div><h1>@(isNew ? "Add administrator" : Model.FullName)</h1>
+        <p>@(isNew ? $"A company administrator for {company.Name}: full access to its setup, people and payroll." : $"Administrator of {company.Name}")</p></div>
+</div>
+<form asp-action="Admin" asp-route-id="@company.Id" method="post" class="card" style="max-width:640px" novalidate>
+    <input type="hidden" asp-for="UserId" />
+    <div class="card-body row g-3">
+        <div asp-validation-summary="ModelOnly" class="col-12 alert alert-danger mb-0"></div>
+        <div class="col-12"><label asp-for="FullName" class="form-label req"></label><input asp-for="FullName" class="form-control" placeholder="e.g. Ayesha Rahman" /><span asp-validation-for="FullName" class="field-validation-error"></span></div>
+        <div class="col-12"><label asp-for="Email" class="form-label req"></label><input asp-for="Email" class="form-control" type="email" autocomplete="off" /><span asp-validation-for="Email" class="field-validation-error"></span>
+            <div class="form-text">@(isNew ? "They sign in with this. If it belongs to someone already in this company, they are made an administrator." : "Changing it signs them out; they sign in with the new email from then on.")</div></div>
+        <div class="col-12"><label asp-for="Password" class="form-label @(isNew ? "req" : "")">@(isNew ? "Password" : "New password")</label>
+            <input asp-for="Password" class="form-control" autocomplete="new-password" placeholder="@(isNew ? "At least 8 characters" : "Leave blank to keep the current password")" /><span asp-validation-for="Password" class="field-validation-error"></span>
+            <div class="form-text">At least 8 characters, with upper and lower case letters and a digit. Tell them in person or by phone; they can change it after signing in.</div></div>
+        @if (!isNew)
+        {
+            <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label"></label></div>
+                <span asp-validation-for="IsActive" class="field-validation-error"></span></div>
+        }
+        else
+        {
+            <input type="hidden" name="IsActive" value="true" />
+        }
+    </div>
+    <div class="card-body border-top d-flex gap-2">
+        <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Add administrator" : "Save")</button>
+        <a class="btn btn-light" asp-action="Edit" asp-route-id="@company.Id">Cancel</a>
+    </div>
+</form>

@@ -1,0 +1,91 @@
+@model EmployeeListViewModel
+@{
+    ViewData["Title"] = "Employees";
+    var q = Model.Query;
+    object Route(int page) => new { q.Q, q.BranchId, q.DepartmentId, q.DesignationId, q.Type, q.Show, q.Sort, q.Desc, Page = page };
+    // A heading that sorts by its column; clicking the column already sorted by reverses it.
+    void SortHeader(string key, string label)
+    {
+        var active = q.Sort == key;
+        var desc = active && !q.Desc;
+        var href = Url.Action("Index", new { q.Q, q.BranchId, q.DepartmentId, q.DesignationId, q.Type, q.Show, Sort = key, Desc = desc, Page = 1 });
+        var dir = active ? (q.Desc ? "descending" : "ascending") : "none";
+        <th aria-sort="@dir" class="text-nowrap">
+            <a href="@href" class="sort-link @(active ? "active" : "")" title="@(active ? "Click to reverse the order" : $"Sort by {label.ToLowerInvariant()}")">
+                @label<i class="bi @(active ? (q.Desc ? "bi-arrow-down" : "bi-arrow-up") : "bi-arrow-down-up") ms-1"></i>
+            </a>
+        </th>
+    }
+}
+<div class="page-head">
+    <div><h1>Employees</h1><p>@Model.Total @(q.Show == "separated" ? "former" : q.Show == "all" ? "total" : "current") employees</p></div>
+    <div class="d-flex gap-2">
+        @if (Access.Can(Permissions.EmployeesImport)) { <a class="btn btn-light border" asp-action="Import"><i class="bi bi-upload me-1"></i> Import</a> }
+        @if (Access.Can(Permissions.EmployeesExport)) { <a class="btn btn-light border" href="@Url.Action("Export", Route(1))"><i class="bi bi-file-earmark-excel me-1"></i> Export</a> }
+        @if (Access.Can(Permissions.EmployeesManage)) { <a class="btn btn-primary" asp-action="Create"><i class="bi bi-person-plus me-1"></i> Add employee</a> }
+    </div>
+</div>
+
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-lg-3 col-md-6"><label class="form-label" for="q">Search</label>
+            <div class="input-group"><span class="input-group-text bg-white"><i class="bi bi-search"></i></span><input id="q" name="q" value="@q.Q" class="form-control" placeholder="Name, code, CNIC, phone…" /></div></div>
+        <div class="col-lg-2 col-md-6"><label class="form-label" for="branchId">Branch</label><select id="branchId" name="branchId" class="form-select" asp-items="ViewBag.Branches"><option value="">All</option></select></div>
+        <div class="col-lg-2 col-md-6"><label class="form-label" for="departmentId">Department</label><select id="departmentId" name="departmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">All</option></select></div>
+        <div class="col-lg-2 col-md-6"><label class="form-label" for="type">Type</label><select id="type" name="type" class="form-select" asp-items="Ui.EnumOptions<EmploymentType>(q.Type)"><option value="">All</option></select></div>
+        <div class="col-lg-2 col-md-6"><label class="form-label" for="show">Show</label>
+            <select id="show" name="show" class="form-select">
+                <option value="current" selected="@(q.Show == "current")">Current</option>
+                <option value="separated" selected="@(q.Show == "separated")">Separated</option>
+                <option value="all" selected="@(q.Show == "all")">Everyone</option>
+            </select></div>
+        <input type="hidden" name="sort" value="@q.Sort" /><input type="hidden" name="desc" value="@(q.Desc ? "true" : "false")" />
+        <div class="col-lg-1 col-md-6 d-grid"><button class="btn btn-primary">Filter</button></div>
+    </div>
+</form>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr>@{ SortHeader("name", "Employee"); SortHeader("code", "Code"); SortHeader("department", "Department"); SortHeader("branch", "Branch");
+                SortHeader("type", "Type"); SortHeader("joined", "Joined"); SortHeader("status", "Status"); }</tr></thead>
+            <tbody>
+            @foreach (var e in Model.Items)
+            {
+                <tr class="row-link" data-href="@Url.Action("Details", new { id = e.Id })">
+                    <td>
+                        <div class="person">
+                            @Html.Avatar(e)
+                            <div class="min-w-0"><div class="person-name">@e.FullName</div><div class="person-sub">@e.Designation?.Title</div></div>
+                        </div>
+                    </td>
+                    <td class="text-nowrap"><code>@e.EmployeeCode</code>@if (e.LegacyCode is not null) { <div class="person-sub" title="Legacy code">Legacy @e.LegacyCode</div> }</td>
+                    <td>@(e.Department?.Name ?? "—")</td>
+                    <td>@(e.Branch?.Name ?? "—")</td>
+                    <td>@e.EmploymentType.Humanize()</td>
+                    <td class="text-nowrap">@Ui.Date(e.DateOfJoining)<div class="person-sub">@Ui.Tenure(e.DateOfJoining, e.DateOfLeaving)</div></td>
+                    <td><span class="badge @Ui.StatusBadge(e.Status)">@e.Status.Humanize()</span></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Items.Count == 0)
+        {
+            <div class="empty"><i class="bi bi-person-vcard"></i>No employees match these filters.</div>
+        }
+    </div>
+    @if (Model.Pages > 1)
+    {
+        <div class="card-body border-top d-flex justify-content-between align-items-center">
+            <span class="small text-muted">Page @q.Page of @Model.Pages</span>
+            <nav><ul class="pagination pagination-sm m-0">
+                <li class="page-item @(q.Page <= 1 ? "disabled" : "")"><a class="page-link" href="@Url.Action("Index", Route(q.Page - 1))">Previous</a></li>
+                @for (var p = Math.Max(1, q.Page - 2); p <= Math.Min(Model.Pages, q.Page + 2); p++)
+                {
+                    <li class="page-item @(p == q.Page ? "active" : "")"><a class="page-link" href="@Url.Action("Index", Route(p))">@p</a></li>
+                }
+                <li class="page-item @(q.Page >= Model.Pages ? "disabled" : "")"><a class="page-link" href="@Url.Action("Index", Route(q.Page + 1))">Next</a></li>
+            </ul></nav>
+        </div>
+    }
+</div>

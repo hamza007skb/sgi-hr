@@ -1,0 +1,75 @@
+@model TaxTable
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add tax table" : Model.Name;
+    var rows = Model.Brackets.OrderBy(b => b.From).ToList();
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:900px">
+    <div class="card-header"><i class="bi bi-percent"></i> @(Model.Id == 0 ? "New tax table" : "Edit tax table")</div>
+    <div class="card-body">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+        @if (ViewBag.CopyUrl is string copyUrl)
+        {
+            <div class="mb-3"><a class="btn btn-primary btn-sm" href="@copyUrl"><i class="bi bi-copy me-1"></i>Copy into a new table from @Ui.Date((DateOnly)ViewBag.CopyStart)</a>
+                <span class="small text-muted ms-2">Opens a copy with your months and the current brackets, ready to check and save.</span></div>
+        }
+        @if (Model.Id == 0 && Context.Request.Query.ContainsKey("copyFrom"))
+        {
+            <div class="alert alert-info small"><i class="bi bi-info-circle me-1"></i>A copy of the table, starting the day after the last approved payroll. Check it, then save. The old table stays for the months before.</div>
+        }
+        <div class="row g-3 mb-3">
+            <div class="col-md-6"><label class="form-label req" for="name">Name</label><input id="name" name="name" value="@Model.Name" class="form-control" required placeholder="e.g. Salaried individuals 2026–27" /></div>
+            <div class="col-md-3"><label class="form-label req" for="effectiveFrom">Effective from</label><input id="effectiveFrom" name="effectiveFrom" type="date" value="@Model.EffectiveFrom.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+            <div class="col-12"><label class="form-label" for="notes">Notes</label><input id="notes" name="notes" value="@Model.Notes" class="form-control" placeholder="Source, e.g. Finance Act section" /></div>
+            <div class="col-sm-6 col-md-3"><label class="form-label req" for="incomeMonths">Months of pay in the year</label>
+                <div class="input-group"><input id="incomeMonths" name="incomeMonths" type="number" min="1" max="24" step="1" value="@Model.IncomeMonths" class="form-control" required /><span class="input-group-text">months</span></div></div>
+            <div class="col-sm-6 col-md-3"><label class="form-label req" for="deductionMonths">Tax deducted over</label>
+                <div class="input-group"><input id="deductionMonths" name="deductionMonths" type="number" min="1" max="24" step="1" value="@Model.DeductionMonths" class="form-control" required /><span class="input-group-text">months</span></div></div>
+            <div class="col-md-6 form-text align-self-end" id="monthsHint"></div>
+        </div>
+        <p class="small text-muted">Annual brackets. Tax on income in a bracket = fixed tax + rate × (income − "from"). Leave "to" empty on the last bracket.</p>
+        <table class="table" id="brackets">
+            <thead><tr><th>From</th><th>To</th><th>Fixed tax</th><th>Rate %</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var b in rows.Count == 0 ? new List<TaxBracket> { new() } : rows)
+            {
+                <tr>
+                    <td><input name="from" type="number" step="1" min="0" value="@b.From.ToString("0.##")" class="form-control form-control-sm" /></td>
+                    <td><input name="to" type="number" step="1" min="0" value="@(b.To?.ToString("0.##"))" class="form-control form-control-sm" placeholder="and above" /></td>
+                    <td><input name="fixedAmount" type="number" step="1" min="0" value="@b.FixedAmount.ToString("0.##")" class="form-control form-control-sm" /></td>
+                    <td><input name="rate" type="number" step="0.01" min="0" max="100" value="@b.RatePercent.ToString("0.##")" class="form-control form-control-sm" /></td>
+                    <td><button type="button" class="btn btn-sm btn-light text-danger remove-row"><i class="bi bi-x-lg"></i></button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        <button type="button" class="btn btn-sm btn-light border" id="addRow"><i class="bi bi-plus-lg me-1"></i>Add bracket</button>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts {
+    <script>
+        (() => {
+            const months = document.getElementById("incomeMonths"), over = document.getElementById("deductionMonths"), hint = document.getElementById("monthsHint");
+            const explain = () => {
+                const m = Number(months.value) || 12, o = Number(over.value) || 12;
+                hint.textContent = `Annual income = a month's taxable pay × ${m}` + (m > 12 ? ` (12 salaries + ${m - 12} bonuses)` : "") + `. The year's tax is deducted in ${o} equal monthly parts.`;
+            };
+            months.addEventListener("input", explain); over.addEventListener("input", explain); explain();
+        })();
+        (() => {
+            const body = document.querySelector("#brackets tbody");
+            document.getElementById("addRow").addEventListener("click", () => {
+                const last = body.lastElementChild;
+                const row = last.cloneNode(true);
+                row.querySelectorAll("input").forEach(i => i.value = "");
+                // The new bracket starts where the previous one ends.
+                row.querySelector('[name="from"]').value = last.querySelector('[name="to"]').value;
+                body.appendChild(row);
+            });
+            body.addEventListener("click", e => {
+                if (e.target.closest(".remove-row") && body.children.length > 1) e.target.closest("tr").remove();
+            });
+        })();
+    </script>
+}

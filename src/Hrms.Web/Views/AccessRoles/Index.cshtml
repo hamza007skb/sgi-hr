@@ -1,0 +1,62 @@
+@model List<Hrms.Web.Controllers.AccessRolesController.Row>
+@{
+    ViewData["Title"] = "Roles & permissions";
+    var company = (Company)ViewBag.AccessCompany;
+    int? routeCompany = ViewBag.RouteCompanyId;
+    var canManage = ViewBag.CanManage is true;
+}
+<partial name="_AccessTabs" />
+<div class="page-head">
+    <div><h1>Roles &amp; permissions</h1><p>What each role at @company.Name may do. A login can hold several roles; it gets everything they allow together.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="Edit" asp-route-companyId="@routeCompany"><i class="bi bi-plus-lg me-1"></i> New role</a> }
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Role</th><th>Allows</th><th class="text-end">Logins</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var granted = Permissions.Parse(r.Role.Permissions);
+                var summary = Permissions.Summary(granted, Permissions.Company);
+                <tr>
+                    <td style="min-width:220px">
+                        <a class="fw-semibold" asp-action="Edit" asp-route-id="@r.Role.Id" asp-route-companyId="@routeCompany">@r.Role.Name</a>
+                        @if (r.Role.IsLocked) { <span class="badge text-bg-dark fw-normal ms-1" title="Has everything and can't be changed"><i class="bi bi-lock-fill"></i> Locked</span> }
+                        @if (r.Role.RequireTwoFactor || r.Role.IsLocked) { <span class="badge text-bg-light border fw-normal ms-1" title="Holders must use two-step sign-in"><i class="bi bi-shield-check"></i> 2-step</span> }
+                        @if (r.Role.Description is not null) { <div class="small text-muted">@r.Role.Description</div> }
+                    </td>
+                    <td class="perm-summary small">
+                        @if (r.Role.IsLocked) { <span class="badge text-bg-light border">Everything, including permissions added later</span> }
+                        else if (summary.Count == 0) { <span class="text-muted">Self-service only (their own attendance, leave and payslips)</span> }
+                        else
+                        {
+                            @foreach (var (m, labels) in summary)
+                            {
+                                <span class="badge text-bg-light border me-1 mb-1">@m.Name: @string.Join(", ", labels)</span>
+                            }
+                        }
+                    </td>
+                    <td class="text-end"><a asp-controller="Users" asp-action="Index" asp-route-roleId="@r.Role.Id" asp-route-companyId="@routeCompany">@r.Logins</a></td>
+                    <td class="text-end text-nowrap">
+                        @if (canManage)
+                        {
+                            <a class="btn btn-sm btn-light border" asp-action="Edit" asp-route-copyFrom="@r.Role.Id" asp-route-companyId="@routeCompany" title="Start a new role from this one"><i class="bi bi-copy"></i></a>
+                            @if (!r.Role.IsLocked && r.Logins == 0)
+                            {
+                                <form asp-action="Delete" asp-route-id="@r.Role.Id" asp-route-companyId="@routeCompany" method="post" class="d-inline" data-confirm="Delete the role @r.Role.Name?">
+                                    <button class="btn btn-sm btn-light border text-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                                </form>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+<div class="small text-muted mt-2">
+    <i class="bi bi-info-circle me-1"></i>Everyone in the company can use self-service (their own attendance, leave and payslips, and approvals for their own team) whatever their role.
+    What employees a login sees can also be limited to some branches or departments, on the login itself.
+</div>

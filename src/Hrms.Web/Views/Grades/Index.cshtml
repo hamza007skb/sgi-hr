@@ -1,0 +1,41 @@
+@model List<Grade>
+@using Hrms.Core.Payroll
+@{
+    ViewData["Title"] = "Grades";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+    var onScales = (SalarySystem)ViewBag.SalarySystem == SalarySystem.PayScale;
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>@(onScales ? "Grades & pay scales" : "Grades & pay bands")</h1>
+        <p>@(onScales ? "Basic pay comes from the grade's scale and the stage each employee has reached." : "Salary ranges are a guide, shown when pay is set.")</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add grade</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Grade</th><th class="text-end">Level</th><th>@(onScales ? "Pay scale (min – increment – max)" : "Range")</th><th class="text-end">Stages</th><th>Standard allowances</th><th class="text-end">Employees</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var g in Model)
+            {
+                var scale = PayScale.Of(g);
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = g.Id })">
+                    <td class="person-name">@g.Name</td>
+                    <td class="text-end">@g.Level</td>
+                    <td class="text-nowrap">@if (scale is { } s) { @s.ToString() } else if (g.MinSalary is not null || g.MaxSalary is not null) { <span>@(g.MinSalary?.ToString("N0") ?? "—") – @(g.MaxSalary?.ToString("N0") ?? "—")</span> @if (onScales) { <span class="badge text-bg-warning ms-1">No increment</span> } } else { <span class="text-muted">—</span> }</td>
+                    <td class="text-end">@(scale?.Stages.ToString() ?? "—")</td>
+                    <td class="small">@string.Join(", ", g.Allowances.Select(a => $"{a.PayComponent?.Name} {Ui.Money(a.Amount)}"))</td>
+                    <td class="text-end">@counts.GetValueOrDefault(g.Id)</td>
+                    <td>@if (g.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@g.Id" method="post" data-confirm="Delete grade '@g.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-bar-chart-steps"></i>No grades yet.</div> }
+    </div>
+</div>
+@if (onScales)
+{
+    <p class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>When the government announces revised pay scales, update the figures here before running that month's payroll. Approved months keep the payslips they were paid on.</p>
+}

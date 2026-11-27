@@ -1,0 +1,32 @@
+@model List<ExpenseHead>
+@{
+    ViewData["Title"] = "Expense heads";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Expense heads</h1><p>Expenses staff may claim, such as fuel or mobile. Each employee's monthly limit is set on the Benefits tab of their record, and their slips are recorded under <a asp-controller="Expenses" asp-action="Index">Expenses</a>.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add expense head</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Name</th><th>Limit</th><th class="text-end">Order</th><th class="text-end">Staff with a limit</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var h in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = h.Id })">
+                    <td class="person-name">@h.Name</td>
+                    <td>@(h.LimitIsGrossSalary ? "One month's gross salary" : h.Unit == ExpenseUnit.Litres ? "Litres, per employee" : "Amount, per employee") @(h.LimitPeriod == ExpenseLimitPeriod.Year ? "a year" : "a month")
+                        @if (h.StrictLimit) { <span class="badge text-bg-light border ms-1">Never over</span> }</td>
+                    <td class="text-end text-muted">@h.DisplayOrder</td>
+                    <td class="text-end">@(h.LimitIsGrossSalary ? "Everyone" : counts.GetValueOrDefault(h.Id).ToString())</td>
+                    <td>@if (h.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@h.Id" method="post" data-confirm="Delete expense head '@h.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-receipt"></i>No expense heads yet.</div> }
+    </div>
+</div>

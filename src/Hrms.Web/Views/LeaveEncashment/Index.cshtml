@@ -1,0 +1,43 @@
+@model List<LeaveEncashmentRun>
+@using Hrms.Web.Services.Payroll
+@{
+    ViewData["Title"] = "Leave encashment";
+    var canManage = Access.Can(Permissions.PayrollManage);
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Leave encashment</h1><p>Unused leave paid out in cash, worked out for everyone at once: each person's remaining days × one day's gross salary, less income tax. People who left during the year are included on leave earned pro rata to the days they worked. Change anyone's days before approving; approving takes the days off their leave balance.</p></div>
+</div>
+@if (canManage)
+{
+    <form asp-action="Create" method="post" class="card mb-3">
+        <div class="card-header"><i class="bi bi-plus-lg"></i> New leave encashment</div>
+        <div class="card-body"><partial name="_Settings" model="null" /></div>
+        <div class="card-body border-top"><button class="btn btn-primary"><i class="bi bi-calculator me-1"></i>Work it out</button></div>
+    </form>
+}
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Leave</th><th>Branch</th><th>Day's pay</th><th>Status</th><th class="text-end">Employees</th><th class="text-end">Days</th><th class="text-end">Amount</th><th class="text-end">Tax</th><th class="text-end">Net</th><th>Approved</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Run", new { id = r.Id })">
+                    <td class="person-name">@r.LeaveType!.Name @r.Year</td>
+                    <td>@(r.Branch?.Name ?? "All branches")</td>
+                    <td class="small">@Hrms.Web.Controllers.LeaveEncashmentController.Basis(r) · salary on @Ui.Date(r.SalaryOn)</td>
+                    <td><span class="badge @Ui.RunBadge(r.Status)">@r.Status</span>@if (r.PaidOn is { } p) { <span class="small text-muted ms-1">@Ui.Date(p)</span> }</td>
+                    <td class="text-end">@r.EmployeeCount</td>
+                    <td class="text-end">@r.TotalDays.ToString("#,0.##")</td>
+                    <td class="text-end">@Ui.Money(r.TotalAmount)</td>
+                    <td class="text-end">@Ui.Money(r.TotalTax)</td>
+                    <td class="text-end fw-semibold">@Ui.Money(r.TotalNet)</td>
+                    <td class="small">@(r.ApprovedBy is null ? "—" : $"{r.ApprovedBy}, {Ui.Date(r.ApprovedAtUtc?.ToLocalTime())}")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-calendar2-check"></i>No leave encashments yet.</div> }
+    </div>
+</div>

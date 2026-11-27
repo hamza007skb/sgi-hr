@@ -1,0 +1,16 @@
+@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
+    // Only the pay pages this user's roles allow.
+    var tabs = new List<(string Controller, string Label, string Icon)>();
+    if (Access.Can(Permissions.PayrollView)) tabs.AddRange([("Payroll", "Payroll runs", "bi-cash-stack"), ("LeaveEncashment", "Leave encashment", "bi-calendar2-check"), ("Bonuses", "Bonuses", "bi-gift"), ("FinalSettlement", "Final settlement", "bi-door-closed")]);
+    if (Access.Can(Permissions.SalariesView)) tabs.AddRange([("Salaries", "Salaries", "bi-wallet2"), ("SalaryChanges", "Salary changes", "bi-arrow-left-right")]);
+    if (Access.Can(Permissions.LoansView)) tabs.Add(("Loans", "Loans & advances", "bi-bank"));
+    if (Access.Can(Permissions.PaySetupView))
+        tabs.AddRange([("LoanTypes", "Loan types", "bi-tags"), ("PayComponents", "Pay components", "bi-sliders"), ("TaxTables", "Tax tables", "bi-percent"), ("ExpenseHeads", "Expense heads", "bi-receipt")]);
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    @foreach (var t in tabs)
+    {
+        <li class="nav-item"><a class="nav-link text-nowrap @(controller == t.Controller ? "active" : "")" asp-controller="@t.Controller" asp-action="Index"><i class="bi @t.Icon me-1"></i>@t.Label</a></li>
+    }
+</ul>

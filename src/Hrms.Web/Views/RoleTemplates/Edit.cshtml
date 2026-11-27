@@ -1,0 +1,26 @@
+@model RoleTemplate
+@{
+    var isNew = Model.Id == 0;
+    ViewData["Title"] = isNew ? "New role template" : Model.Name;
+}
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i>Back to role templates</a>
+<div class="page-head">
+    <div><h1>@(isNew ? "New role template" : Model.Name)</h1><p>What this role allows in a new company. Companies that already exist keep their own copy.</p></div>
+</div>
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" novalidate>
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+    <div class="card mb-3">
+        <div class="card-body row g-3">
+            <div class="col-md-5"><label class="form-label req" for="name">Name</label><input id="name" name="name" value="@Model.Name" class="form-control" maxlength="100" required /></div>
+            <div class="col-md-5"><label class="form-label" for="description">Description</label><input id="description" name="description" value="@Model.Description" class="form-control" maxlength="300" /></div>
+            <div class="col-md-2"><label class="form-label" for="displayOrder">Order</label><input id="displayOrder" name="displayOrder" type="number" value="@Model.DisplayOrder" class="form-control" /></div>
+            <div class="col-md-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="isActive" name="isActive" value="true" checked="@Model.IsActive" /><label class="form-check-label" for="isActive">On: new companies get this role</label></div></div>
+            <div class="col-md-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="requireTwoFactor" name="requireTwoFactor" value="true" checked="@Model.RequireTwoFactor" /><label class="form-check-label" for="requireTwoFactor">Require two-step sign-in</label></div></div>
+        </div>
+    </div>
+    <partial name="_PermissionGrid" model="new PermissionGridModel(Permissions.Company, Permissions.Parse(Model.Permissions))" />
+    <div class="sticky-actions">
+        <a class="btn btn-light" asp-action="Index">Cancel</a>
+        <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Create template" : "Save template")</button>
+    </div>
+</form>

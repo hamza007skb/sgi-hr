@@ -1,0 +1,15 @@
+@{
+    var c = ViewContext.RouteData.Values["controller"]?.ToString();
+    var a = c == "Expenses" ? ViewContext.RouteData.Values["action"]?.ToString() : null;
+    string On(bool active) => active ? "active" : "";
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    <li class="nav-item"><a class="nav-link text-nowrap @On(a is "Index" or "Employee" or "Edit")" asp-controller="Expenses" asp-action="Index"><i class="bi bi-receipt me-1"></i>Expenses</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(a is "Ledgers" or "Ledger" or "PrintLedgers")" asp-controller="Expenses" asp-action="Ledgers"><i class="bi bi-journal-text me-1"></i>Ledgers</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(a is "Payouts" or "Payout" or "PrintPayout")" asp-controller="Expenses" asp-action="Payouts"><i class="bi bi-send-check me-1"></i>Payouts</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @On(c == "Imprests")" asp-controller="Imprests" asp-action="Index"><i class="bi bi-building-down me-1"></i>Branch imprest</a></li>
+    @if (Access.Can(Permissions.PaySetupView))
+    {
+        <li class="nav-item"><a class="nav-link text-nowrap" asp-controller="ExpenseHeads" asp-action="Index"><i class="bi bi-tags me-1"></i>Expense heads</a></li>
+    }
+</ul>

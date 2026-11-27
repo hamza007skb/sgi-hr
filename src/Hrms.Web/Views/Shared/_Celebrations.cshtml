@@ -1,0 +1,69 @@
+@using Hrms.Core.Contracts
+@using Hrms.Web.Services.SelfService
+@model CelebrationBanners
+@*
+    Today's birthdays and work anniversaries, for everyone in the company. The viewer's own day gets
+    a personal message (wording in Hrms.Core CelebrationText, shared with the app). "Hide for today"
+    is remembered in this browser until tomorrow.
+*@
+@if (Model.Items.Count > 0)
+{
+    var banners = new[]
+    {
+        (Kind: CelebrationKind.Birthday, Css: "celebrate-birthday", Icon: "bi-cake2-fill", Emoji: "🎉", Label: "Birthdays today"),
+        (Kind: CelebrationKind.WorkAnniversary, Css: "celebrate-anniversary", Icon: "bi-award-fill", Emoji: "🏆", Label: "Work anniversaries today"),
+    };
+    <div class="celebrations mb-3" data-day="@Model.Today.ToString("yyyy-MM-dd")">
+        @foreach (var b in banners)
+        {
+            var people = Model.Items.Where(c => c.Kind == b.Kind).OrderByDescending(c => c.Employee.Id == Model.Me).ToList();
+            if (people.Count == 0) { continue; }
+            var words = b.Kind == CelebrationKind.Birthday
+                ? CelebrationText.Birthday(Model.People(b.Kind), Model.Company)
+                : CelebrationText.Anniversary(Model.People(b.Kind), Model.Company);
+            <section class="celebrate @b.Css" data-kind="@b.Kind" aria-label="@b.Label">
+                <span class="celebrate-confetti" aria-hidden="true"></span>
+                <button type="button" class="celebrate-close" title="Hide for today" aria-label="Hide for today"><i class="bi bi-x-lg"></i></button>
+                <div class="celebrate-icon" aria-hidden="true"><i class="bi @b.Icon"></i></div>
+                <div class="celebrate-body">
+                    <div class="celebrate-kicker">@b.Emoji @words.Kicker</div>
+                    <h2 class="celebrate-title">@words.Title</h2>
+                    <p class="celebrate-message">@words.Message</p>
+                    <div class="celebrate-people">
+                        @foreach (var c in people)
+                        {
+                            var e = c.Employee;
+                            var sub = b.Kind == CelebrationKind.Birthday
+                                ? e.Designation?.Title
+                                : (e.Designation?.Title is { } t ? $"{t} · " : "") + $"since {e.DateOfJoining:MMM yyyy}";
+                            <div class="celebrate-person">
+                                @Html.Avatar(e, "avatar-sm")
+                                <div><div class="fw-semibold">@e.FullName@(e.Id == Model.Me ? " (you)" : "")</div>@if (sub is not null) { <div class="celebrate-sub">@sub</div> }</div>
+                                @if (b.Kind == CelebrationKind.WorkAnniversary) { <span class="celebrate-years">@CelebrationText.Years(c.Years)</span> }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+    <script>
+        (() => {
+            const box = document.currentScript.previousElementSibling, key = "celebrations-hidden";
+            let state = {};
+            try { state = JSON.parse(localStorage.getItem(key) || "{}"); } catch { }
+            if (state.day !== box.dataset.day) state = { day: box.dataset.day, kinds: [] };
+            box.querySelectorAll(".celebrate").forEach(section => {
+                const kind = section.dataset.kind;
+                if (state.kinds.includes(kind)) { section.remove(); return; }
+                section.querySelector(".celebrate-close").addEventListener("click", () => {
+                    section.remove();
+                    state.kinds.push(kind);
+                    try { localStorage.setItem(key, JSON.stringify(state)); } catch { }
+                    if (!box.querySelector(".celebrate")) box.remove();
+                });
+            });
+            if (!box.querySelector(".celebrate")) box.remove();
+        })();
+    </script>
+}

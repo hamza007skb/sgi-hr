@@ -1,0 +1,36 @@
+@model Hrms.Web.Controllers.HiringController.JobForm
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New job" : Model.Title;
+}
+<partial name="_Tabs" />
+<form asp-action="EditJob" method="post">
+    <input type="hidden" asp-for="Id" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-briefcase"></i> @(Model.Id == 0 ? "New job opening" : "Edit job opening")</div>
+        <div class="card-body row g-3">
+            <div class="col-md-8"><label asp-for="Title" class="form-label req"></label><input asp-for="Title" class="form-control" placeholder="e.g. Senior Accountant" /><span asp-validation-for="Title" class="field-validation-error"></span></div>
+            <div class="col-md-4"><label asp-for="Openings" class="form-label"></label><input asp-for="Openings" class="form-control" /></div>
+            <div class="col-md-4"><label asp-for="DepartmentId" class="form-label"></label><select asp-for="DepartmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">—</option></select></div>
+            <div class="col-md-4"><label asp-for="DesignationId" class="form-label"></label><select asp-for="DesignationId" class="form-select" asp-items="ViewBag.Designations"><option value="">—</option></select></div>
+            <div class="col-md-4"><label asp-for="BranchId" class="form-label"></label><select asp-for="BranchId" class="form-select" asp-items="ViewBag.Branches"><option value="">Any / remote</option></select></div>
+            <div class="col-md-4"><label asp-for="EmploymentType" class="form-label"></label><select asp-for="EmploymentType" class="form-select" asp-items="Ui.EnumOptions<EmploymentType>(Model.EmploymentType)"></select></div>
+            <div class="col-md-4"><label asp-for="HiringManagerId" class="form-label"></label><select asp-for="HiringManagerId" class="form-select" asp-items="ViewBag.Managers"><option value="">—</option></select><div class="form-text">Becomes the new hire's manager.</div></div>
+            <div class="col-md-4"><label asp-for="ClosingDate" class="form-label"></label><input asp-for="ClosingDate" type="date" class="form-control" /></div>
+        </div>
+    </div>
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-file-text"></i> What candidates see</div>
+        <div class="card-body row g-3">
+            <div class="col-12"><label asp-for="Description" class="form-label req">About the role</label><textarea asp-for="Description" class="form-control" rows="9" data-rich placeholder="What the job is, who it reports to, what a typical week looks like…"></textarea><span asp-validation-for="Description" class="field-validation-error"></span></div>
+            <div class="col-12"><label asp-for="Requirements" class="form-label">What we're looking for</label><textarea asp-for="Requirements" class="form-control" rows="6" data-rich="list" placeholder="Qualifications, experience, skills"></textarea></div>
+            <div class="col-md-3"><label asp-for="MinExperienceYears" class="form-label"></label><input asp-for="MinExperienceYears" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="SalaryMin" class="form-label"></label><input asp-for="SalaryMin" class="form-control" step="1000" /></div>
+            <div class="col-md-3"><label asp-for="SalaryMax" class="form-label"></label><input asp-for="SalaryMax" class="form-control" step="1000" /><span asp-validation-for="SalaryMax" class="field-validation-error"></span></div>
+            <div class="col-md-3 d-flex align-items-end"><div class="form-check form-switch"><input asp-for="ShowSalary" class="form-check-input" role="switch" /><label asp-for="ShowSalary" class="form-check-label">Show salary publicly</label></div></div>
+            <div class="col-12"><span asp-validation-for="ShowSalary" class="field-validation-error"></span></div>
+        </div>
+    </div>
+    <div class="d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" href="@(Model.Id == 0 ? Url.Action("Index") : Url.Action("Job", new { id = Model.Id }))">Cancel</a></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /><script src="~/js/rich-editor.js" asp-append-version="true"></script> }

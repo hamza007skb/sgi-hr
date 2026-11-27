@@ -1,0 +1,62 @@
+@{
+    ViewData["Title"] = "Import provident fund history";
+    var settings = (ProvidentFundSettings)ViewBag.Settings;
+    var errors = ViewBag.Errors as List<string>;
+    var warnings = ViewBag.Warnings as List<string>;
+    var historyLoans = ViewBag.HistoryLoans as List<Hrms.Web.Services.Payroll.HistoryLoan>;
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Import history</h1><p>Bring each employee's provident fund history from the old system, one Excel row per ledger line.</p></div>
+    <a class="btn btn-light border" asp-action="Template"><i class="bi bi-file-earmark-excel me-1"></i>Download template</a>
+</div>
+@if (warnings is { Count: > 0 })
+{
+    <div class="alert alert-warning"><ul class="mb-0 small">@foreach (var w in warnings) { <li>@w</li> }</ul></div>
+}
+@if (historyLoans is { Count: > 0 })
+{
+    <partial name="~/Views/Loans/_HistoryLoans.cshtml" model="historyLoans" />
+    @if (!Access.Can(Permissions.LoansManage))
+    {
+        <div class="alert alert-light border small">Ask someone who manages loans to set up these instalment plans under Payroll → Loans &amp; advances.</div>
+    }
+}
+<div class="row g-3">
+    <div class="col-lg-7">
+        @if (errors is { Count: > 0 })
+        {
+            <div class="alert alert-danger"><div class="fw-semibold mb-1">Nothing was imported. Fix these rows and try again:</div>
+                <ul class="mb-0 small">@foreach (var e in errors.Take(50)) { <li>@e</li> }</ul>
+                @if (errors.Count > 50) { <div class="small">…and @(errors.Count - 50) more.</div> }</div>
+        }
+        <form asp-action="Import" method="post" enctype="multipart/form-data" class="card">
+            <div class="card-body">
+                <label class="form-label req" for="file">Excel file (.xlsx)</label>
+                <input id="file" name="file" type="file" accept=".xlsx" class="form-control" required />
+                <div class="form-check mt-3"><input id="replace" name="replace" type="checkbox" value="true" class="form-check-input" checked /><label for="replace" class="form-check-label">Replace history already imported for the employees in this file</label></div>
+                <div class="form-text">Leave it ticked to load a corrected file again. Profit, markup and withdrawals entered here in HRMS are kept either way.</div>
+            </div>
+            <div class="card-body border-top"><button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Import</button></div>
+        </form>
+    </div>
+    <div class="col-lg-5">
+        <div class="card"><div class="card-body small">
+            <div class="fw-semibold mb-1">Columns</div>
+            <ul class="mb-2">
+                <li><strong>Employee code</strong>, <strong>Date</strong> (dd/mm/yyyy): needed on every row.</li>
+                <li><strong>Salary</strong>, <strong>Employee</strong>, <strong>Employer</strong>: the month's salary and the two contributions.</li>
+                <li><strong>Profit</strong>, <strong>Withdrawal</strong>, <strong>PF loan</strong>, <strong>Loan repayment</strong>, <strong>Markup</strong>, <strong>Note</strong>.</li>
+            </ul>
+            <div>Fill only the columns a row needs; blank or "-" is nothing. Rows with no amounts are skipped. If any row has a problem, nothing is imported and the rows to fix are listed.</div>
+            <div class="mt-2">@if (settings.PayrollFrom is { } from)
+                {
+                    <span>Contributions from <strong>@from.ToString("MMMM yyyy")</strong> on come from HRMS payroll, so the file's contributions must be dated before it. (Change it under <a asp-action="Settings">Settings</a>.)</span>
+                }
+                else
+                {
+                    <span class="text-danger">Set the month HRMS payroll takes over under <a asp-action="Settings">Settings</a> first, so a month isn't counted twice.</span>
+                }</div>
+        </div></div>
+    </div>
+</div>

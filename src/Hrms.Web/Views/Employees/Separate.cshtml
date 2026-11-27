@@ -1,0 +1,17 @@
+@model SeparationForm
+@{
+    var e = (Employee)ViewBag.Employee;
+    ViewData["Title"] = $"Separate {e.FullName}";
+}
+<form asp-action="Separate" asp-route-id="@e.Id" method="post" class="card" style="max-width:640px">
+    <div class="card-header"><i class="bi bi-door-closed text-danger"></i> Separate @e.FullName (@e.EmployeeCode)</div>
+    <div class="card-body row g-3">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+        <div class="col-md-6"><label asp-for="DateOfLeaving" class="form-label req"></label><input asp-for="DateOfLeaving" type="date" class="form-control" /><span asp-validation-for="DateOfLeaving" class="field-validation-error"></span></div>
+        <div class="col-md-6"><label asp-for="SeparationType" class="form-label req"></label><select asp-for="SeparationType" class="form-select" asp-items="Ui.EnumOptions<SeparationType>(Model.SeparationType, true)"></select><span asp-validation-for="SeparationType" class="field-validation-error"></span></div>
+        <div class="col-12"><label asp-for="Reason" class="form-label req"></label><textarea asp-for="Reason" class="form-control" rows="3"></textarea><span asp-validation-for="Reason" class="field-validation-error"></span></div>
+        <div class="col-12"><div class="alert alert-warning small mb-0"><i class="bi bi-info-circle me-1"></i>They drop out of current headcount and future payroll, and their self-service login is disabled. Their records are kept, and they can be rejoined later.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-danger">Confirm separation</button><a class="btn btn-light" asp-action="Details" asp-route-id="@e.Id">Cancel</a></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

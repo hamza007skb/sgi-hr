@@ -1,0 +1,9 @@
+@{
+    var action = ViewContext.RouteData.Values["action"]?.ToString();
+}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+    <li class="nav-item"><a class="nav-link text-nowrap @(action == "Index" ? "active" : "")" asp-controller="Leave" asp-action="Index"><i class="bi bi-list-check me-1"></i>Requests</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @(action == "Balances" ? "active" : "")" asp-controller="Leave" asp-action="Balances"><i class="bi bi-pie-chart me-1"></i>Balances</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap @(action == "Apply" ? "active" : "")" asp-controller="Leave" asp-action="Apply"><i class="bi bi-plus-lg me-1"></i>Record leave</a></li>
+    <li class="nav-item"><a class="nav-link text-nowrap" asp-controller="Approvals" asp-action="Index"><i class="bi bi-inbox me-1"></i>Approvals</a></li>
+</ul>

@@ -1,0 +1,34 @@
+@model List<LoanType>
+@{
+    ViewData["Title"] = "Loan types";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+    string currency = ViewBag.Currency;
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Loan types</h1><p>The kinds of loan staff can take. Each shows on the payslip under its own text, and can have limits checked when a loan is recorded.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add loan type</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Name</th><th>On the payslip</th><th class="text-end">Max amount</th><th class="text-end">Max instalments</th><th class="text-end">Min service</th><th class="text-end">Active loans</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var t in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = t.Id })">
+                    <td class="person-name">@t.Name</td>
+                    <td class="text-muted">@t.PayslipText</td>
+                    <td class="text-end">@(t.MaxAmount is { } max ? $"{currency} {max:N0}" : "—")</td>
+                    <td class="text-end">@(t.MaxInstallments?.ToString() ?? "—")</td>
+                    <td class="text-end">@(t.MinServiceMonths is { } m ? $"{m} months" : "—")</td>
+                    <td class="text-end">@counts.GetValueOrDefault(t.Id)</td>
+                    <td>@if (t.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@t.Id" method="post" data-confirm="Delete loan type '@t.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-bank"></i>No loan types yet.</div> }
+    </div>
+</div>

@@ -1,0 +1,102 @@
+@model ExpensePayout
+@{
+    var company = (Company)ViewBag.Company;
+    var lines = (List<ExpensePayoutLine>)ViewBag.Lines;
+    string to = ViewBag.To;
+    var what = Model.ExpenseHead?.Name ?? "Expenses";
+    ViewData["Title"] = $"{what} bank letter {Ui.Date(Model.PaidOn)}";
+    string? Account(ExpensePayoutLine l) => !string.IsNullOrWhiteSpace(l.BankAccountNo) ? l.BankAccountNo.Trim() : string.IsNullOrWhiteSpace(l.Iban) ? null : l.Iban.Trim();
+    var bank = lines.Where(l => l.PaymentMode == PaymentMode.BankTransfer).ToList();
+    var rows = bank.Where(l => Account(l) is not null).OrderByDescending(l => l.Amount).ThenBy(l => l.Employee!.EmployeeCode).ToList();
+    var noAccount = bank.Where(l => Account(l) is null).ToList();
+    var notByBank = lines.Where(l => l.PaymentMode != PaymentMode.BankTransfer).ToList();
+    var total = rows.Sum(l => l.Amount);
+    var whole = rows.All(l => l.Amount == decimal.Truncate(l.Amount));
+    string N(decimal v) => v.ToString(whole ? "#,0" : "#,0.00");
+    var rs = company.CurrencyCode == "PKR" ? "Rs." : company.CurrencyCode + " ";
+    var letterDate = Model.ChequeDate ?? Model.PaidOn;
+}
+@section Head {
+    <style>
+        .bl { font-size: 13px; color: #111; max-width: 760px; }
+        .bl-to { white-space: pre-line; line-height: 1.5; margin-bottom: 18px; }
+        .bl-dear { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .bl p { margin: 0 0 2px; }
+        .bl table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+        .bl th, .bl td { border: 1px solid #111; padding: 3px 6px; }
+        .bl th { text-align: center; font-weight: 700; }
+        .bl td.n { text-align: right; white-space: nowrap; }
+        .bl td.code, .bl td.acct { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .bl tfoot td { border: 0; font-weight: 700; padding-top: 6px; }
+        .bl tfoot td.tot { border-bottom: 3px double #111; text-align: right; }
+        .bl-words { display: flex; gap: 32px; margin-top: 14px; }
+        .bl-words strong { white-space: nowrap; }
+        .bl-sign { display: flex; justify-content: space-between; margin-top: 64px; }
+        .bl-sign div { border-top: 1px solid #111; padding-top: 4px; min-width: 180px; text-align: center; }
+        @@media print {
+            @@page { size: A4 portrait; margin: 18mm 16mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .bl { max-width: none; font-size: 12px; }
+            .bl thead { display: table-header-group; }
+            .bl tr { break-inside: avoid; }
+        }
+    </style>
+}
+<div class="no-print">
+    <partial name="_Tabs" />
+    <a class="back-link" asp-action="Payout" asp-route-id="@Model.Id"><i class="bi bi-arrow-left"></i> Payout</a>
+    <div class="page-head">
+        <div><h1>Bank letter</h1><p>The covering letter for the cheque that pays @what for @(new DateOnly(Model.Year, Model.Month, 1).ToString("MMMM yyyy")) into staff accounts. Fill in the cheque, save, then print it.</p></div>
+        <button class="btn btn-primary" onclick="window.print()" disabled="@(rows.Count == 0)"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+    </div>
+    <form asp-action="BankLetter" asp-route-id="@Model.Id" method="post" class="card mb-3">
+        <div class="card-body row g-3">
+            <div class="col-md-5"><label class="form-label" for="to">To</label>
+                <textarea id="to" name="to" class="form-control" rows="4" maxlength="300" placeholder="The Manager,&#10;Bank name&#10;Branch,&#10;City.">@to</textarea>
+                <div class="form-text">Kept for the next letter.</div></div>
+            <div class="col-md-3"><label class="form-label" for="chequeNo">Cheque no.</label><input id="chequeNo" name="chequeNo" value="@Model.ChequeNo" class="form-control" maxlength="30" autocomplete="off" /></div>
+            <div class="col-md-2"><label class="form-label" for="chequeDate">Cheque date</label><input id="chequeDate" name="chequeDate" type="date" value="@letterDate.ToString("yyyy-MM-dd")" class="form-control" /></div>
+            <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary w-100">Save</button></div>
+        </div>
+    </form>
+    @if (noAccount.Count > 0)
+    {
+        <div class="alert alert-warning">Not in the letter, as there's no account on file: @string.Join(", ", noAccount.Select(l => $"{l.Employee!.FullName} ({Ui.Money(l.Amount)})")).</div>
+    }
+    @if (notByBank.Count > 0)
+    {
+        <div class="alert alert-info">Not in the letter, as they're paid by cash or cheque: @string.Join(", ", notByBank.Select(l => $"{l.Employee!.FullName} ({Ui.Money(l.Amount)})")).</div>
+    }
+</div>
+
+@if (rows.Count == 0)
+{
+    <div class="empty"><i class="bi bi-bank"></i>No one in this payout is paid by bank transfer to an account on file.</div>
+}
+else
+{
+    <div class="card"><div class="card-body bl">
+        <div class="bl-to">@(company.BankLetterTo ?? to)</div>
+        <div class="bl-dear"><span>Dear Sir,</span><span>@letterDate.ToString("dd/MM/yyyy")</span></div>
+        <p>We are enclosing herewith cheque No. @(Model.ChequeNo ?? "__________") dated @letterDate.ToString("dd/MM/yyyy") for @rs@N(total)/=</p>
+        <p>It is requested that the following accounts may please be credited for the amounts as per details given hereunder:-</p>
+        <table>
+            <thead><tr><th>Code</th><th>Name</th><th>Account #</th><th>@(company.CurrencyCode == "PKR" ? "Rupees" : company.CurrencyCode)</th></tr></thead>
+            <tbody>
+            @foreach (var l in rows)
+            {
+                <tr><td class="code">@l.Employee!.EmployeeCode</td><td>@l.Employee.FullName.ToUpperInvariant()</td><td class="acct">@Account(l)</td><td class="n">@N(l.Amount)</td></tr>
+            }
+            </tbody>
+            <tfoot><tr><td></td><td></td><td class="text-center">T O T A L :</td><td class="tot">@N(total)</td></tr></tfoot>
+        </table>
+        <div class="bl-words"><strong>Amount in words</strong><span>@NumberWords.Amount(total)</span></div>
+        <p class="mt-4">Yours faithfully,</p>
+        <p>For @(company.LegalName ?? company.Name)</p>
+        <div class="bl-sign"><div>Authorised Signatory</div><div>Authorised Signatory</div></div>
+    </div></div>
+}

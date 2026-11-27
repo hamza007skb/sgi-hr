@@ -1,0 +1,28 @@
+@model LeaveType
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add leave type" : Model.Name;
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:860px">
+    <div class="card-header"><i class="bi bi-calendar2-range"></i> @(Model.Id == 0 ? "New leave type" : "Edit leave type")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-6"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-3"><label asp-for="Code" class="form-label req"></label><input asp-for="Code" class="form-control text-uppercase" maxlength="10" /><span asp-validation-for="Code" class="field-validation-error"></span></div>
+        <div class="col-md-3"><label asp-for="Color" class="form-label"></label><input asp-for="Color" type="color" class="form-control form-control-color w-100" /></div>
+        <div class="col-md-4"><label asp-for="Accrual" class="form-label"></label><select asp-for="Accrual" class="form-select" asp-items="Ui.EnumOptions<LeaveAccrual>(Model.Accrual)"></select>
+            <div class="form-text">Upfront: whole year available from January. Monthly: 1/12 each month. None: no entitlement (e.g. unpaid).</div></div>
+        <div class="col-md-4"><label asp-for="AnnualDays" class="form-label">Days per year</label><input asp-for="AnnualDays" class="form-control" step="0.5" /><span asp-validation-for="AnnualDays" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="MaxCarryForwardDays" class="form-label">Max carry forward</label><input asp-for="MaxCarryForwardDays" class="form-control" step="0.5" /></div>
+        <div class="col-md-4"><label asp-for="MinServiceMonths" class="form-label">Months of service first</label><input asp-for="MinServiceMonths" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="OnlyForGender" class="form-label">Only for</label><select asp-for="OnlyForGender" class="form-select" asp-items="Ui.EnumOptions<Gender>(Model.OnlyForGender)"><option value="">Everyone</option></select></div>
+        <div class="col-12 d-flex flex-wrap gap-4">
+            <div class="form-check form-switch"><input asp-for="IsPaid" class="form-check-input" role="switch" /><label asp-for="IsPaid" class="form-check-label">Paid</label></div>
+            <div class="form-check form-switch"><input asp-for="AllowHalfDay" class="form-check-input" role="switch" /><label asp-for="AllowHalfDay" class="form-check-label">Half days allowed</label></div>
+            <div class="form-check form-switch"><input asp-for="AllowNegativeBalance" class="form-check-input" role="switch" /><label asp-for="AllowNegativeBalance" class="form-check-label">Balance may go negative</label></div>
+            <div class="form-check form-switch"><input asp-for="CountsNonWorkingDays" class="form-check-input" role="switch" /><label asp-for="CountsNonWorkingDays" class="form-check-label">Count weekly offs and holidays inside the leave</label></div>
+            <div class="form-check form-switch"><input asp-for="IsOptional" class="form-check-input" role="switch" /><label asp-for="IsOptional" class="form-check-label">Optional leave <span class="text-muted">(listed apart on the employee's dashboard, not in the leave balance total)</span></label></div>
+            <div class="form-check form-switch"><input asp-for="IsActive"class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div>
+        </div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

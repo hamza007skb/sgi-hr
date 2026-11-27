@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.PayslipPage"
+               x:Name="page"
+               Title="Payslip"
+               BackgroundColor="#F5F7FB">
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="12">
+            <!-- Locked: the date of birth opens it, like a bank statement's PDF. -->
+            <Border x:Name="LockPanel" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18" Padding="22" IsVisible="False">
+                <VerticalStackLayout Spacing="12">
+                    <Border BackgroundColor="#EEF2FF" StrokeThickness="0" StrokeShape="Ellipse" WidthRequest="64" HeightRequest="64" HorizontalOptions="Center">
+                        <Label Text="🔒" FontSize="28" HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                    <Label x:Name="LockTitle" FontSize="18" FontAttributes="Bold" TextColor="#0F172A" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                    <Label Text="Your payslip is protected. Enter your date of birth as DDMMYY to open it, for example 250890 for 25 August 1990."
+                           FontSize="13" TextColor="#64748B" HorizontalTextAlignment="Center" />
+                    <Border x:Name="LockErrorBox" BackgroundColor="#FEF2F2" StrokeThickness="0" StrokeShape="RoundRectangle 10" Padding="12,8" IsVisible="False">
+                        <Label x:Name="LockError" FontSize="13" TextColor="#991B1B" />
+                    </Border>
+                    <Entry x:Name="Pin" Placeholder="DDMMYY" IsPassword="True" Keyboard="Numeric" MaxLength="6" FontSize="22"
+                           HorizontalTextAlignment="Center" CharacterSpacing="8" BackgroundColor="#F8FAFC" Completed="OnUnlock" AutomationId="pin" />
+                    <Button x:Name="UnlockButton" Text="Open payslip" Clicked="OnUnlock" BackgroundColor="{StaticResource Primary}" TextColor="White"
+                            CornerRadius="12" HeightRequest="48" FontAttributes="Bold" />
+                    <Label Text="Download the PDF instead (opens with the same date of birth)" FontSize="13" TextColor="{StaticResource Primary}"
+                           HorizontalTextAlignment="Center" Margin="0,4,0,0">
+                        <Label.GestureRecognizers><TapGestureRecognizer Tapped="OnPdf" /></Label.GestureRecognizers>
+                    </Label>
+                </VerticalStackLayout>
+            </Border>
+
+            <VerticalStackLayout x:Name="Slip" Spacing="12" IsVisible="False">
+                <Border BackgroundColor="{StaticResource Primary}" StrokeThickness="0" StrokeShape="RoundRectangle 18" Padding="20">
+                    <VerticalStackLayout Spacing="4">
+                        <Label x:Name="Month" TextColor="#C7D2FE" />
+                        <Label x:Name="Net" FontSize="32" FontAttributes="Bold" TextColor="White" />
+                        <Label Text="net pay" TextColor="#C7D2FE" FontSize="12" />
+                        <Label x:Name="Days" TextColor="#E0E7FF" FontSize="13" Margin="0,8,0,0" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Earnings" FontAttributes="Bold" TextColor="#0F172A" />
+                        <VerticalStackLayout x:Name="Earnings" Spacing="6" />
+                        <BoxView HeightRequest="1" Color="#E2E8F0" />
+                        <Grid ColumnDefinitions="*,Auto"><Label Text="Total earnings" FontAttributes="Bold" /><Label x:Name="TotalEarnings" Grid.Column="1" FontAttributes="Bold" /></Grid>
+                    </VerticalStackLayout>
+                </Border>
+                <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Deductions" FontAttributes="Bold" TextColor="#0F172A" />
+                        <VerticalStackLayout x:Name="Deductions" Spacing="6" />
+                        <BoxView HeightRequest="1" Color="#E2E8F0" />
+                        <Grid ColumnDefinitions="*,Auto"><Label Text="Total deductions" FontAttributes="Bold" /><Label x:Name="TotalDeductions" Grid.Column="1" FontAttributes="Bold" /></Grid>
+                    </VerticalStackLayout>
+                </Border>
+                <Label x:Name="Employer" FontSize="12" TextColor="#64748B" />
+                <Button Text="Download PDF" Clicked="OnPdf" BackgroundColor="White" TextColor="{StaticResource Primary}" BorderColor="#C7D2FE" BorderWidth="1"
+                        CornerRadius="12" HeightRequest="48" FontAttributes="Bold" />
+                <Label Text="The PDF opens with your date of birth (DDMMYY), like a bank statement." FontSize="12" TextColor="#94A3B8" HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+            <ActivityIndicator IsRunning="{Binding Loading, Source={x:Reference page}}" IsVisible="{Binding Loading, Source={x:Reference page}}" Color="{StaticResource Primary}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:AppPage>

@@ -1,0 +1,41 @@
+@model List<Candidate>
+@{
+    ViewData["Title"] = "Candidates";
+    var canErase = Access.Can(Permissions.HiringApprove);
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Talent pool</h1><p>@Model.Count candidate(s). Everyone who has applied, with every job they applied for.</p></div>
+    <a class="btn btn-primary" asp-action="AddCandidate"><i class="bi bi-person-plus me-1"></i>Add candidate</a>
+</div>
+<form method="get" class="card mb-3"><div class="card-body d-flex gap-2">
+    <input name="q" value="@ViewBag.Q" class="form-control" placeholder="Search name, email, title, employer, city…" />
+    <button class="btn btn-primary">Search</button>
+</div></form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Candidate</th><th>Current role</th><th>Experience</th><th>Applications</th><th>Added</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model)
+            {
+                var latest = c.Applications.OrderByDescending(a => a.CreatedAtUtc).FirstOrDefault();
+                <tr class="row-link" data-href="@(latest is null ? "#" : Url.Action("Application", new { id = latest.Id }))">
+                    <td><div class="person"><span class="avatar avatar-sm" style="--hue:@Ui.AvatarHue(c.FullName)">@Ui.Initials(c.FullName)</span><div><div class="person-name">@c.FullName</div><div class="person-sub">@c.Email@(c.City is null ? "" : $" · {c.City}")</div></div></div></td>
+                    <td class="small">@(c.CurrentTitle ?? "—")<div class="text-muted">@c.CurrentEmployer</div></td>
+                    <td>@(c.ExperienceYears is { } y ? $"{y:0.#} yrs" : "—")</td>
+                    <td class="small">@foreach (var a in c.Applications) { <div><a asp-action="Application" asp-route-id="@a.Id">@a.JobOpening?.Title</a> <span class="stage-chip stage-@a.Stage">@a.Stage</span></div> }</td>
+                    <td class="small">@Ui.Date(c.CreatedAtUtc)<div class="text-muted">@c.Source.Humanize()</div></td>
+                    <td class="text-end">
+                        @if (canErase && c.Applications.All(a => a.HiredEmployeeId is null))
+                        {
+                            <form asp-action="EraseCandidate" asp-route-id="@c.Id" method="post" data-confirm="Permanently erase @c.FullName, their CV and all their applications? This can't be undone."><button class="btn btn-sm btn-light text-danger" title="Erase (privacy request)"><i class="bi bi-person-x"></i></button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-people"></i>No candidates match.</div> }
+    </div>
+</div>

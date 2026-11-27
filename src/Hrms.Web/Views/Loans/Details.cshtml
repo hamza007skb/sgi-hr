@@ -1,0 +1,171 @@
+@model Loan
+@{
+    var ledger = (List<Hrms.Web.Models.LoanLedger.Row>)ViewBag.Ledger;
+    var loanTypes = (List<LoanType>)ViewBag.LoanTypes;
+    string currency = ViewBag.Currency;
+    ViewData["Title"] = $"{Model.LoanType?.Name} · {Model.Employee?.FullName}";
+    var editable = Model.Status == LoanStatus.Active && Access.Can(Permissions.LoansManage);
+    var recovered = Model.Repayments.Count > 0;
+    var pct = Model.Amount == 0 ? 0 : (int)(100 * Model.RecoveredAmount / Model.Amount);
+    var instalments = Model.InstallmentAmount > 0 ? (int)Math.Ceiling(Model.Amount / Model.InstallmentAmount) : 0;
+    string Badge(Hrms.Web.Models.LoanLedger.RowStatus s) => s switch
+    {
+        Hrms.Web.Models.LoanLedger.RowStatus.Received => "text-bg-success",
+        Hrms.Web.Models.LoanLedger.RowStatus.PartlyReceived => "text-bg-warning",
+        Hrms.Web.Models.LoanLedger.RowStatus.Settled => "text-bg-info",
+        _ => "text-bg-light border",
+    };
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<a class="back-link" asp-action="Index" asp-route-status="@(Model.Status == LoanStatus.Active ? null : Model.Status)"><i class="bi bi-arrow-left"></i> Loans &amp; advances</a>
+<div class="page-head">
+    <div>
+        <h1>@Model.LoanType?.Name <span class="badge @(Model.Status == LoanStatus.Active ? "text-bg-primary" : "text-bg-secondary") align-middle fs-6">@Model.Status</span></h1>
+        <p><a asp-controller="Employees" asp-action="Details" asp-route-id="@Model.EmployeeId">@Model.Employee?.FullName</a> · @Model.Employee?.EmployeeCode · @Model.Reason</p>
+    </div>
+    @if (editable)
+    {
+        <div class="d-flex gap-2 flex-wrap">
+            @if (!recovered)
+            {
+                <form asp-action="Close" asp-route-id="@Model.Id" asp-route-fromDetails="true" method="post" data-confirm="Cancel this loan? Use this only for a loan given by mistake or never paid out.">
+                    <button class="btn btn-light border">Cancel loan</button>
+                </form>
+            }
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#settleModal"><i class="bi bi-receipt me-1"></i>Settle outside payroll</button>
+        </div>
+    }
+</div>
+
+@if (editable)
+{
+    <div class="modal fade" id="settleModal" tabindex="-1" aria-labelledby="settleTitle" aria-hidden="true">
+        <div class="modal-dialog">
+            <form asp-action="Settle" asp-route-id="@Model.Id" method="post" class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="settleTitle">Settle outside payroll</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body row g-2">
+                    <div class="col-12 small text-muted">Money paid back in cash, by cheque or into the bank. Still owed: <strong class="text-body">@Ui.Money(Model.Balance)</strong> (@currency).</div>
+                    <div class="col-6"><label class="form-label req" for="receiptDate">Receipt date</label>
+                        <input id="receiptDate" name="receiptDate" type="date" class="form-control" required value="@DateTime.Today.ToString("yyyy-MM-dd")" max="@DateTime.Today.ToString("yyyy-MM-dd")" min="@Model.DisbursedOn?.ToString("yyyy-MM-dd")" /></div>
+                    <div class="col-6"><label class="form-label req" for="receiptNumber">Receipt number</label>
+                        <input id="receiptNumber" name="receiptNumber" class="form-control" required maxlength="50" autocomplete="off" /></div>
+                    <div class="col-12"><label class="form-label req" for="settleAmount">Settle amount (@currency)</label>
+                        <input id="settleAmount" name="amount" type="number" class="form-control" required min="1" step="any" max="@Model.Balance.ToString("0.##")" value="@Model.Balance.ToString("0.##")"
+                               data-balance="@Model.Balance.ToString("0.##")" data-installment="@Model.InstallmentAmount.ToString("0.##")" />
+                        <div class="form-text" id="settleEffect"></div></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button><button class="btn btn-primary">Record receipt</button></div>
+            </form>
+        </div>
+    </div>
+}
+
+<div class="row g-3">
+    <div class="@(editable ? "col-xl-8" : "col-12")">
+        <div class="card mb-3"><div class="card-body">
+            <div class="row g-3 small">
+                <div class="col-6 col-md-3"><div class="text-muted">Amount</div><div class="fs-5 fw-semibold">@Ui.Money(Model.Amount)</div></div>
+                <div class="col-6 col-md-3"><div class="text-muted">Monthly instalment</div><div class="fs-5 fw-semibold">@Ui.Money(Model.InstallmentAmount)</div><div class="text-muted">@instalments instalment(s)</div></div>
+                <div class="col-6 col-md-3"><div class="text-muted">Recovered</div><div class="fs-5 fw-semibold text-success">@Ui.Money(Model.RecoveredAmount)</div></div>
+                <div class="col-6 col-md-3"><div class="text-muted">Balance</div><div class="fs-5 fw-semibold">@Ui.Money(Model.Balance)</div></div>
+            </div>
+            <div class="progress my-3" style="height:6px"><div class="progress-bar bg-success" style="width:@pct%"></div></div>
+            <div class="row g-2 small text-muted">
+                <div class="col-md-4">First deduction: <span class="text-body">@Model.StartMonth.ToString("MMMM yyyy")</span></div>
+                <div class="col-md-4">Paid out on: <span class="text-body">@(Model.DisbursedOn is { } d ? Ui.Date(d) : "—")</span>
+                    @if (Model.ProvidentFundEntryId is not null) { <span class="badge text-bg-light border ms-1" title="Paid out before HRMS: the imported PF ledger has the loan, so only the instalments are added here">from imported PF history</span> }</div>
+                <div class="col-md-4">Recorded by: <span class="text-body">@(Model.RecordedBy ?? "—")</span></div>
+            </div>
+        </div></div>
+
+        <div class="card">
+            <div class="card-header"><i class="bi bi-list-ol"></i> Instalments</div>
+            <div class="table-responsive">
+                <table class="table mb-0">
+                    <thead><tr><th class="text-end">Serial no.</th><th>Instalment date</th><th class="text-end">Amount (@currency)</th><th class="text-end">Received amount</th><th>Status</th></tr></thead>
+                    <tbody>
+                    @foreach (var r in ledger)
+                    {
+                        <tr class="@(r.Status == Hrms.Web.Models.LoanLedger.RowStatus.Pending ? "text-muted" : "")">
+                            <td class="text-end">@r.Serial</td>
+                            <td>
+                                @Ui.Date(r.Date)
+                                @if (r.Note is not null) { <div class="person-sub">@r.Note</div> }
+                            </td>
+                            <td class="text-end">@Ui.Money(r.Expected)</td>
+                            <td class="text-end">@(r.Received == 0 ? "—" : Ui.Money(r.Received))</td>
+                            <td><span class="badge @Badge(r.Status)">@Hrms.Web.Models.LoanLedger.Label(r.Status)</span></td>
+                        </tr>
+                    }
+                    </tbody>
+                    @if (ledger.Count > 0)
+                    {
+                        @* Not a total of the Amount column: a short instalment's shortfall is due again in a later row. *@
+                        <tfoot>
+                            <tr class="fw-semibold"><td></td><td>Received</td><td></td><td class="text-end">@Ui.Money(ledger.Sum(r => r.Received))</td><td></td></tr>
+                            @if (Model.Status == LoanStatus.Active)
+                            {
+                                <tr class="fw-semibold"><td></td><td>Still to recover</td><td class="text-end">@Ui.Money(ledger.Where(r => r.Status == Hrms.Web.Models.LoanLedger.RowStatus.Pending).Sum(r => r.Expected))</td><td></td><td></td></tr>
+                            }
+                        </tfoot>
+                    }
+                </table>
+                @if (ledger.Count == 0) { <div class="empty"><i class="bi bi-bank"></i>@(Model.Status == LoanStatus.Cancelled ? "This loan was cancelled before anything was recovered." : "No instalments.")</div> }
+            </div>
+            @if (Model.Status == LoanStatus.Active)
+            {
+                <div class="card-footer small text-muted">Pending instalments are what payroll will deduct, one a month, when each month's payroll is approved. If net pay can't cover one, payroll takes what it can and the rest moves to the next month.</div>
+            }
+        </div>
+    </div>
+
+    @if (editable)
+    {
+        <div class="col-xl-4">
+            <form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card">
+                <div class="card-header"><i class="bi bi-pencil"></i> Change this loan</div>
+                <div class="card-body row g-2">
+                    <div class="col-12"><label class="form-label req" for="loanTypeId">Type</label>
+                        <select id="loanTypeId" name="loanTypeId" class="form-select" required>
+                            @foreach (var t in loanTypes) { <option value="@t.Id" selected="@(t.Id == Model.LoanTypeId)">@t.Name</option> }
+                        </select></div>
+                    <div class="col-6"><label class="form-label req" for="amount">Amount (@currency)</label><input id="amount" name="amount" type="number" min="@(Math.Max(1, Model.RecoveredAmount).ToString("0.##"))" step="any" value="@Model.Amount.ToString("0.##")" class="form-control" required /></div>
+                    <div class="col-6"><label class="form-label req" for="installmentAmount">Monthly instalment</label><input id="installmentAmount" name="installmentAmount" type="number" min="1" step="any" value="@Model.InstallmentAmount.ToString("0.##")" class="form-control" required /></div>
+                    <div class="col-12"><label class="form-label" for="disbursedOn">Paid out on</label><input id="disbursedOn" name="disbursedOn" type="date" value="@Model.DisbursedOn?.ToString("yyyy-MM-dd")" class="form-control" /></div>
+                    <div class="col-12"><label class="form-label req" for="startMonth">First deduction month</label>
+                        <input id="startMonth" name="startMonth" type="date" value="@Model.StartMonth.ToString("yyyy-MM-dd")" class="form-control" required readonly="@recovered" />
+                        @if (recovered) { <div class="form-text">Fixed: instalments have already been recovered.</div> }</div>
+                    <div class="col-12"><label class="form-label req" for="reason">Reason</label><input id="reason" name="reason" value="@Model.Reason" class="form-control" required maxlength="300" /></div>
+                    <div class="col-12 d-grid"><button class="btn btn-primary">Save changes</button></div>
+                    <div class="col-12 form-text">
+                        Instalments already recovered stay as they are@(recovered ? $" ({Ui.Money(Model.RecoveredAmount)})" : ""): the new amount and instalment apply to what is left.
+                        If this month's payroll is already calculated, recalculate it afterwards.
+                    </div>
+                </div>
+            </form>
+        </div>
+    }
+</div>
+@section Scripts {
+    @if (editable)
+    {
+        <script>
+            (() => {
+                const input = document.getElementById("settleAmount"), out = document.getElementById("settleEffect");
+                const balance = +input.dataset.balance, instalment = +input.dataset.installment;
+                const money = v => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+                const show = () => {
+                    const paid = +input.value;
+                    if (!(paid > 0)) { out.textContent = ""; return; }
+                    if (paid > balance) { out.textContent = `Only ${money(balance)} is owed.`; return; }
+                    if (paid >= balance) { out.textContent = "Settles the loan: the remaining instalments are removed and nothing more is deducted from payroll."; return; }
+                    const left = balance - paid, count = Math.ceil(left / instalment);
+                    out.textContent = `${money(left)} stays owed: re-planned as ${count} monthly instalment(s) of ${money(Math.min(instalment, left))}` + (left % instalment && count > 1 ? `, the last one ${money(left - instalment * (count - 1))}.` : ".");
+                };
+                input.addEventListener("input", show); show();
+                // Arriving from the loans list's Settle button opens the form straight away.
+                if (new URLSearchParams(location.search).has("settle")) bootstrap.Modal.getOrCreateInstance(document.getElementById("settleModal")).show();
+            })();
+        </script>
+    }
+}

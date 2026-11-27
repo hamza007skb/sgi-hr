@@ -1,0 +1,112 @@
+@model BonusRun
+@using Hrms.Web.Controllers
+@using Hrms.Web.Services.Payroll
+@{
+    var lines = (List<BonusLine>)ViewBag.Lines;
+    var company = (Company)ViewBag.Company;
+    ViewData["Title"] = $"Bonus sheet {BonusService.Name(Model)}";
+    var groups = lines.GroupBy(l => l.Branch ?? "No branch").OrderBy(g => g.Key == "No branch").ThenBy(g => g.Key).ToList();
+    var serial = 0;
+    string PaidTo(BonusLine l) => BonusesController.InBankFile(l)
+        ? string.Join(" ", new[] { l.BankName, l.Iban ?? l.BankAccountNo }.Where(x => !string.IsNullOrEmpty(x)))
+        : l.PaymentMode == PaymentMode.BankTransfer ? "No account on file" : l.PaymentMode.Humanize();
+}
+@section Head {
+    <style>
+        .sheet { font-size: 12px; }
+        .sheet table { border-collapse: collapse; width: 100%; }
+        .sheet th, .sheet td { border: 1px solid #cbd5e1; padding: 3px 5px; vertical-align: top; }
+        .sheet thead th { background: #f1f5f9; font-weight: 600; text-align: center; vertical-align: bottom; }
+        .sheet td.n, .sheet th.n { text-align: right; white-space: nowrap; }
+        .sheet .grp td { background: #e0e7ff; font-weight: 700; font-size: 13px; }
+        .sheet .sub td { background: #eef2ff; font-weight: 700; }
+        .sheet .grand td { background: #e2e8f0; font-weight: 700; }
+        .sheet .sign { min-width: 80px; }
+        .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin-bottom: 12px; }
+        .sheet-centre { text-align: center; }
+        .sheet-status { text-align: right; }
+        .sheet-company { display: flex; justify-content: center; align-items: center; gap: 14px; }
+        .sheet-company img { max-height: 56px; }
+        .sheet-company-name { font-size: 20px; font-weight: 700; }
+        .sheet-title { font-size: 16px; font-weight: 700; margin-top: 4px; }
+        .signoff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: 48px; }
+        .signoff div { border-top: 1px solid #334155; padding-top: 4px; text-align: center; }
+        @@media print {
+            @@page { size: A4 landscape; margin: 8mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .sheet { font-size: 10px; }
+            .sheet thead { display: table-header-group; }
+            .sheet tr { break-inside: avoid; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+}
+<div class="no-print">
+    <a class="back-link" asp-action="Run" asp-route-id="@Model.Id"><i class="bi bi-arrow-left"></i> @BonusService.Name(Model)</a>
+    <div class="page-head">
+        <div><h1>Bonus sheet</h1><p>Everyone getting the bonus, by branch, with subtotals. Print it in landscape or save it as PDF.</p></div>
+        <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+    </div>
+    @if (ViewBag.Partial is true) { <div class="alert alert-light border small py-2"><i class="bi bi-funnel me-1"></i>This sheet covers only the employees you can see.</div> }
+</div>
+
+<div class="card"><div class="card-body sheet">
+    <div class="sheet-head">
+        <div></div>
+        <div class="sheet-centre">
+            <div class="sheet-company">
+                @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" /> }
+                <div class="sheet-company-name">@(company.LegalName ?? company.Name)</div>
+            </div>
+            <div class="sheet-title">Bonus : @Model.Title @Model.Year</div>
+            <div class="small">@(Model.Branch?.Name ?? "All branches") · gross salary × @Model.Bonuses.ToString("0.##") × days ÷ @BonusService.DaysInYear(Model), salary as on @Ui.Date(Model.SalaryOn)</div>
+        </div>
+        <div class="sheet-status small">
+            <div><strong>@Model.Status</strong>@(Model.PaidOn is { } p ? $" on {Ui.Date(p)}" : "")</div>
+            <div class="text-muted">Printed @DateTime.Now.ToString("dd MMM yyyy HH:mm")</div>
+        </div>
+    </div>
+
+    @if (lines.Count == 0)
+    {
+        <p class="text-muted">Nobody is getting the bonus.</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr>
+                <th>#</th><th>Code</th><th>Name</th><th>Designation</th><th>Department</th>
+                <th class="n">Gross salary</th><th class="n">Days</th><th class="n">Bonuses</th><th class="n">Amount</th><th class="n">Monthly tax</th><th class="n">Tax</th><th class="n">Net</th>
+                <th>Paid to</th><th class="sign">Signature</th>
+            </tr></thead>
+            <tbody>
+            @foreach (var g in groups)
+            {
+                <tr class="grp"><td colspan="14">@g.Key</td></tr>
+                @foreach (var l in g)
+                {
+                    <tr>
+                        <td class="n">@(++serial)</td><td>@l.EmployeeCode</td><td>@l.EmployeeName@if (l.LeftOn is { } left) { <div class="small">Left @Ui.Date(left) · prorata</div> }</td><td>@l.Designation</td><td>@l.Department</td>
+                        <td class="n">@Ui.Money(l.MonthlyAmount)</td><td class="n">@l.Days.ToString("0.##")</td><td class="n">@l.Bonuses.ToString("0.##")</td><td class="n">@Ui.Money(l.Amount)</td>
+                        <td class="n">@Ui.Money(l.MonthlyTax)</td><td class="n">@Ui.Money(l.Tax)</td><td class="n">@Ui.Money(l.NetAmount)</td>
+                        <td>@PaidTo(l)</td><td></td>
+                    </tr>
+                }
+                @if (groups.Count > 1)
+                {
+                    <tr class="sub"><td colspan="8">@g.Key total · @g.Count() staff</td><td class="n">@Ui.Money(g.Sum(l => l.Amount))</td><td></td><td class="n">@Ui.Money(g.Sum(l => l.Tax))</td><td class="n">@Ui.Money(g.Sum(l => l.NetAmount))</td><td colspan="2"></td></tr>
+                }
+            }
+            <tr class="grand"><td colspan="8">Grand total · @lines.Count staff</td><td class="n">@Ui.Money(lines.Sum(l => l.Amount))</td><td></td><td class="n">@Ui.Money(lines.Sum(l => l.Tax))</td><td class="n">@Ui.Money(lines.Sum(l => l.NetAmount))</td><td colspan="2"></td></tr>
+            </tbody>
+        </table>
+    }
+
+    <div class="signoff small">
+        <div>Prepared by</div><div>Checked by</div><div>Approved by</div>
+    </div>
+</div></div>

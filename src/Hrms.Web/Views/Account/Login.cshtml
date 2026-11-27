@@ -1,0 +1,64 @@
+@model Hrms.Web.Controllers.AccountController.LoginModel
+@{
+    ViewData["Title"] = "Sign in";
+    Layout = "_SignInLayout";
+}
+<h2>Welcome back</h2>
+<p class="login-sub">Sign in to continue to <b>SGI HRMS</b>.</p>
+
+<form asp-action="Login" method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    @if (TempData["login.info"] is string info) { <div class="alert alert-success py-2 small"><i class="bi bi-check-circle me-1"></i>@info</div> }
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
+
+    <label asp-for="Email" class="form-label">Email address</label>
+    <div class="login-field">
+        <i class="bi bi-envelope"></i>
+        <input asp-for="Email" class="form-control" type="email" placeholder="name@sgicl.com" autocomplete="username" autofocus />
+    </div>
+    <span asp-validation-for="Email" class="field-validation-error"></span>
+
+    <label asp-for="Password" class="form-label mt-3"></label>
+    <div class="login-field">
+        <i class="bi bi-lock"></i>
+        <input asp-for="Password" class="form-control" placeholder="Your password" autocomplete="current-password" />
+        <button type="button" class="login-eye" id="toggle-password" aria-label="Show password" title="Show password"><i class="bi bi-eye"></i></button>
+    </div>
+    <span asp-validation-for="Password" class="field-validation-error"></span>
+    <div class="login-caps" id="caps-warning" hidden><i class="bi bi-capslock-fill"></i> Caps Lock is on</div>
+
+    <div class="login-row">
+        <div class="form-check m-0">
+            <input asp-for="RememberMe" class="form-check-input" />
+            <label asp-for="RememberMe" class="form-check-label">Keep me signed in</label>
+        </div>
+        <a asp-action="ForgotPassword">Forgot password?</a>
+    </div>
+
+    <button class="login-submit">
+        <span class="login-submit-text">Sign in <i class="bi bi-arrow-right"></i></span>
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    </button>
+</form>
+
+@section Scripts {
+<script>
+(() => {
+    const password = document.getElementById('Password');
+    const toggle = document.getElementById('toggle-password');
+    toggle.addEventListener('click', () => {
+        const show = password.type === 'password';
+        password.type = show ? 'text' : 'password';
+        toggle.innerHTML = show ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+        toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        toggle.title = toggle.getAttribute('aria-label');
+        password.focus();
+    });
+    const caps = document.getElementById('caps-warning');
+    const checkCaps = e => { if (e.getModifierState) caps.hidden = !e.getModifierState('CapsLock'); };
+    password.addEventListener('keyup', checkCaps);
+    password.addEventListener('keydown', checkCaps);
+    password.addEventListener('blur', () => caps.hidden = true);
+})();
+</script>
+}

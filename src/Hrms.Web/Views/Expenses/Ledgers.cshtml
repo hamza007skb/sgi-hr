@@ -1,0 +1,84 @@
+@using Hrms.Web.Services.Expenses
+@using Hrms.Web.Controllers
+@model List<ExpenseLedger>
+@{
+    var heads = (List<ExpenseHead>)ViewBag.Heads;
+    var head = (ExpenseHead?)ViewBag.Head;
+    int year = ViewBag.Year, month = ViewBag.Month;
+    var upTo = new DateOnly(year, month, 1);
+    var (prev, next) = (upTo.AddMonths(-1), upTo.AddMonths(1));
+    var span = ExpenseLedger.Span(new DateOnly(year, 1, 1), upTo);
+    ViewData["Title"] = $"{head?.Name ?? "Expense"} ledgers · {span}";
+    var litres = head?.Unit == ExpenseUnit.Litres;
+    var yearly = head?.LimitPeriod == ExpenseLimitPeriod.Year;
+    var claimed = Model.Count(l => l.Slips > 0);
+    string F(ExpenseLedger l, decimal? v) => l.Format(v);
+    string? q = ViewBag.Q;
+    var rows = Model.Where(l => ExpensesController.Matches(l.Employee, q)).ToList();
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Ledgers</h1><p>Each employee's claims of one expense from January up to the month, slip by slip, against their limit. Open one to read or print its register.</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-light border" asp-route-headId="@head?.Id" asp-route-year="@prev.Year" asp-route-month="@prev.Month" asp-route-q="@q" title="Up to @prev.ToString("MMMM yyyy")"><i class="bi bi-chevron-left"></i></a>
+        <span class="btn btn-light border fw-semibold" style="min-width:150px">@span</span>
+        <a class="btn btn-light border" asp-route-headId="@head?.Id" asp-route-year="@next.Year" asp-route-month="@next.Month" asp-route-q="@q" title="Up to @next.ToString("MMMM yyyy")"><i class="bi bi-chevron-right"></i></a>
+        @if (head is not null && claimed > 0)
+        {
+            <a class="btn btn-primary" asp-action="PrintLedgers" asp-route-headId="@head.Id" asp-route-year="@year" asp-route-month="@month" target="_blank"><i class="bi bi-printer me-1"></i>Print all (@claimed)</a>
+        }
+    </div>
+</div>
+<ul class="nav nav-pills mb-3 flex-nowrap overflow-auto gap-1">
+    @foreach (var h in heads)
+    {
+        <li class="nav-item"><a class="nav-link text-nowrap @(h.Id == head?.Id ? "active" : "border")" asp-route-headId="@h.Id" asp-route-year="@year" asp-route-month="@month" asp-route-q="@q">@h.Name</a></li>
+    }
+</ul>
+<form method="get" class="d-flex gap-2 mb-3 flex-wrap align-items-center" role="search">
+    <input type="hidden" name="headId" value="@head?.Id" /><input type="hidden" name="year" value="@year" /><input type="hidden" name="month" value="@month" />
+    <div class="input-group" style="max-width:380px"><span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+        <input name="q" value="@q" class="form-control" placeholder="Search name, code or department" aria-label="Search employees" autocomplete="off" /></div>
+    <button class="btn btn-primary">Search</button>
+    @if (!string.IsNullOrEmpty(q))
+    {
+        <a class="btn btn-light border" asp-route-headId="@head?.Id" asp-route-year="@year" asp-route-month="@month">Clear</a>
+        <span class="text-muted small">@rows.Count of @Model.Count employee(s)</span>
+    }
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Employee</th><th class="text-end">Limit @(yearly ? "a year" : "a month")</th><th class="text-end">Slips</th>
+                @if (litres) { <th class="text-end">Litres</th> }
+                <th class="text-end">Amount</th>
+                @if (yearly) { <th class="text-end">Balance</th> }
+                <th class="text-end">Unpaid</th></tr></thead>
+            <tbody>
+            @foreach (var l in rows)
+            {
+                var e = l.Employee;
+                <tr class="row-link" data-href="@Url.Action("Ledger", new { id = e.Id, headId = head!.Id, year, month })">
+                    <td><span class="person-name">@e.FullName</span><div class="person-sub">@e.EmployeeCode@(e.Department is { } d ? $" · {d.Name}" : "")</div></td>
+                    <td class="text-end">@F(l, l.Limit)</td>
+                    <td class="text-end">@(l.Slips == 0 ? "—" : l.Slips)</td>
+                    @if (litres) { <td class="text-end">@(l.Litres == 0 ? "—" : l.Litres.ToString("#,0.##"))</td> }
+                    <td class="text-end fw-semibold">@(l.Amount == 0 ? "—" : Ui.Money(l.Amount))</td>
+                    @if (yearly) { <td class="text-end @(l.Left < 0 ? "text-danger" : "")">@F(l, l.Left)</td> }
+                    <td class="text-end">@(l.Unpaid == 0 ? "—" : Ui.Money(l.Unpaid))</td>
+                </tr>
+            }
+            </tbody>
+            @if (rows.Count > 0)
+            {
+                <tfoot><tr class="fw-semibold"><td>Total · @rows.Count employee(s)</td><td></td><td class="text-end">@rows.Sum(l => l.Slips)</td>
+                    @if (litres) { <td class="text-end">@rows.Sum(l => l.Litres).ToString("#,0.##")</td> }
+                    <td class="text-end">@Ui.Money(rows.Sum(l => l.Amount))</td>
+                    @if (yearly) { <td></td> }
+                    <td class="text-end">@Ui.Money(rows.Sum(l => l.Unpaid))</td></tr></tfoot>
+            }
+        </table>
+        @if (Model.Count > 0 && rows.Count == 0) { <div class="empty"><i class="bi bi-search"></i>No one matches “@q”.</div> }
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-journal-text"></i>No one has a limit for @(head?.Name ?? "this expense") or claimed it in @span.</div> }
+    </div>
+</div>

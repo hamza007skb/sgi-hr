@@ -1,0 +1,43 @@
+@model List<Competency>
+@{
+    ViewData["Title"] = "Competencies";
+    var inUse = (Dictionary<int, int>)ViewBag.InUse;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+}
+<partial name="~/Views/Performance/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Competencies</h1><p>The behaviours every appraisal rates. Behavioural indicators describe what good looks like, so ratings are about what people do rather than personality.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="EditCompetency"><i class="bi bi-plus-lg me-1"></i>Add competency</a> }
+</div>
+<div class="row g-3">
+@foreach (var group in Model.GroupBy(c => c.Category))
+{
+    <div class="col-12"><div class="small fw-semibold text-uppercase text-muted">@group.Key competencies</div></div>
+    @foreach (var c in group)
+    {
+        <div class="col-md-6 col-xl-4">
+            <div class="card h-100 @(c.IsActive ? "" : "opacity-50")">
+                <div class="card-header justify-content-between">
+                    <span><i class="bi bi-person-check"></i> @c.Name</span>
+                    @if (canManage)
+                    {
+                        <span class="d-flex gap-1">
+                            <a class="btn btn-sm btn-light" asp-action="EditCompetency" asp-route-id="@c.Id" title="Edit"><i class="bi bi-pencil"></i></a>
+                            <form asp-action="DeleteCompetency" asp-route-id="@c.Id" method="post" data-confirm="Delete competency '@c.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+                        </span>
+                    }
+                </div>
+                <div class="card-body small">
+                    @if (c.Description is not null) { <p class="mb-2">@c.Description</p> }
+                    @if (c.Indicators is not null)
+                    {
+                        <ul class="mb-2 ps-3">@foreach (var line in c.Indicators.Split('\n')) { <li>@line</li> }</ul>
+                    }
+                    <div class="text-muted">On @inUse.GetValueOrDefault(c.Id) form(s)@(c.IsActive ? "" : " · inactive")</div>
+                </div>
+            </div>
+        </div>
+    }
+}
+</div>
+@if (Model.Count == 0) { <div class="card"><div class="empty"><i class="bi bi-person-check"></i>No competencies yet. Add one, or load the starter library from the Rating scale tab.</div></div> }

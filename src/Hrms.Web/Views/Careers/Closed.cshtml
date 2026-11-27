@@ -1,0 +1,11 @@
+@model Company
+@{
+    ViewBag.Company = Model;
+    ViewData["Title"] = "Position closed";
+    Layout = "_CareersLayout";
+}
+@section Hero { <h1>This position is closed</h1> }
+<div class="card"><div class="card-body text-center py-5">
+    <p class="text-muted mb-4">It may have been filled, or it is no longer open for applications.</p>
+    <a class="btn btn-primary" asp-action="Index" asp-route-code="@Model.Code">See open positions</a>
+</div></div>

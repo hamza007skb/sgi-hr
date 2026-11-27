@@ -1,0 +1,29 @@
+@model Payslip
+@inject Hrms.Web.Data.HrmsDbContext Db
+@{
+    var run = Model.PayrollRun!;
+    ViewData["Title"] = $"Payslip {run.PeriodStart:MMM yyyy} · {Model.EmployeeName}";
+    ViewData["Company"] = Db.Companies.Single(c => c.Id == Model.CompanyId);
+    var isHrView = ViewContext.RouteData.Values["controller"]?.ToString() == "Payroll";
+    ViewData["HrView"] = isHrView;
+}
+@section Head {
+    <style>
+        @@media print {
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .payslip { box-shadow: none !important; border: 0 !important; }
+        }
+        .payslip { max-width: 860px; }
+        .payslip table td, .payslip table th { padding: 6px 10px; }
+        .payslip .net { background: var(--brand-50); border-radius: 10px; }
+    </style>
+}
+<div class="d-flex gap-2 mb-3 no-print">
+    <a class="btn btn-light border" href="@(isHrView ? Url.Action("Run", "Payroll", new { id = run.Id }) : Url.Action("Payslips", "Me"))"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+    @if (!isHrView) { <a class="btn btn-light border" asp-controller="Me" asp-action="PayslipPdf" asp-route-id="@Model.Id" title="Opens with your date of birth (DDMMYY)"><i class="bi bi-file-earmark-lock me-1"></i>Download PDF</a> }
+    @if (isHrView && Model.Status != PayslipStatus.Ok) { <span class="badge text-bg-warning align-self-center">@Model.Status.Humanize()</span> }
+</div>
+<partial name="~/Views/Payroll/_PayslipBody.cshtml" model="Model" view-data="ViewData" />

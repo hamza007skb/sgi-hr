@@ -1,0 +1,52 @@
+@model List<Hrms.Web.Controllers.UsersController.Row>
+@{
+    ViewData["Title"] = "Logins";
+    var company = (Company)ViewBag.AccessCompany;
+    int? routeCompany = ViewBag.RouteCompanyId;
+    var canManage = ViewBag.CanManage is true;
+    var roles = (List<AccessRole>)ViewBag.Roles;
+    int? roleId = ViewBag.RoleId;
+    string? status = ViewBag.Status;
+}
+<partial name="_AccessTabs" />
+<div class="page-head">
+    <div><h1>Logins</h1><p>Who can sign in to @company.Name, with which roles, and which employees they see.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="Edit" asp-route-companyId="@routeCompany"><i class="bi bi-person-plus me-1"></i> Add login</a> }
+</div>
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-5"><label class="form-label small" for="q">Search</label><input id="q" name="q" value="@ViewBag.Q" class="form-control" placeholder="Name or email" /></div>
+        <div class="col-md-3"><label class="form-label small" for="roleId">Role</label>
+            <select id="roleId" name="roleId" class="form-select"><option value="">Any role</option>
+                @foreach (var r in roles) { <option value="@r.Id" selected="@(r.Id == roleId)">@r.Name</option> }
+            </select></div>
+        <div class="col-md-2"><label class="form-label small" for="status">Status</label>
+            <select id="status" name="status" class="form-select"><option value="">All</option><option value="active" selected="@(status == "active")">Active</option><option value="disabled" selected="@(status == "disabled")">Switched off</option></select></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-light border"><i class="bi bi-funnel me-1"></i>Filter</button></div>
+    </div>
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Login</th><th>Roles</th><th>Sees</th><th>Employee</th><th>Last sign-in</th><th>Two-step</th><th>Status</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                var needsTwoStep = r.Roles.Any(x => x.RequireTwoFactor || x.IsLocked);
+                var limited = r.DataAccess != "All employees" && !r.Roles.Any(x => x.IsLocked);
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = r.User.Id, companyId = routeCompany })">
+                    <td><div class="person"><span class="avatar avatar-sm" style="--hue:@Ui.AvatarHue(r.User.FullName)">@Ui.Initials(r.User.FullName)</span><div><div class="person-name">@r.User.FullName</div><div class="person-sub">@r.User.Email</div></div></div></td>
+                    <td>@foreach (var role in r.Roles) { <span class="badge @(role.IsLocked ? "text-bg-dark" : "badge-soft") me-1 mb-1">@role.Name</span> }
+                        @if (r.Roles.Count == 0) { <span class="badge text-bg-warning">No role</span> }</td>
+                    <td class="small">@if (limited) { <span title="Only these employees"><i class="bi bi-funnel me-1 text-warning"></i>@r.DataAccess</span> } else { <span class="text-muted">All employees</span> }</td>
+                    <td>@if (r.EmployeeCode is not null) { <code>@r.EmployeeCode</code> } else { <span class="text-muted">—</span> }</td>
+                    <td>@Ui.Date(r.User.LastLoginUtc)</td>
+                    <td>@if (r.User.TwoFactorEnabled) { <span class="badge text-bg-success"><i class="bi bi-shield-check"></i> On</span> } else if (needsTwoStep) { <span class="badge text-bg-warning" title="Their role requires it: they'll be asked to set it up">Not set up</span> } else { <span class="text-muted">—</span> }</td>
+                    <td>@if (r.User.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Switched off</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty">No logins match.</div> }
+    </div>
+</div>

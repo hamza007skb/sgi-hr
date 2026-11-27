@@ -1,0 +1,139 @@
+@model FinalSettlement
+@using Hrms.Web.Services.Payroll
+@{
+    var company = (Company)ViewBag.Company;
+    string currency = ViewBag.Currency;
+    ViewData["Title"] = $"Final settlement statement {Model.EmployeeName}";
+    var salary = Model.Items.Where(i => i.Kind is SettlementItemKind.SalaryEarning or SettlementItemKind.SalaryDeduction).ToList();
+    var salaryNet = salary.Where(i => i.IsEarning).Sum(i => i.Amount) - salary.Where(i => !i.IsEarning).Sum(i => i.Amount);
+    // Payable on the left, deductions on the right, as the finance department reads a settlement.
+    var payable = new List<(string Label, decimal Amount)>();
+    if (!Model.SalaryPaidInPayroll) payable.AddRange(Model.Items.Where(i => i.Kind == SettlementItemKind.SalaryEarning).Select(i => (i.Description, i.Amount)));
+    if (Model.Gratuity > 0) payable.Add((Model.GratuityChanged ? "Gratuity" : $"Gratuity ({Model.GratuityYears:0.##} years × basic {Ui.Money(Model.Basic)})", Model.Gratuity));
+    if (Model.PfPayout > 0) payable.Add(("Provident fund", Model.PfPayout));
+    payable.AddRange(Model.Items.Where(i => i.Kind is SettlementItemKind.Expense or SettlementItemKind.OtherAddition).Select(i => (i.Description, i.Amount)));
+    var deducted = new List<(string Label, decimal Amount)>();
+    deducted.AddRange(Model.Items.Where(i => i.Kind == SettlementItemKind.SalaryDeduction).Select(i => (i.Description, i.Amount)));
+    if (Model.NoticeDeduction > 0) deducted.Add((Model.NoticeDeductionChanged ? "Notice not served" : $"Notice not served ({Model.NoticeShortDays:0.##} days × {Ui.Money(Model.NoticePerDay)})", Model.NoticeDeduction));
+    deducted.AddRange(Model.Items.Where(i => i.Kind == SettlementItemKind.Loan).Select(i => (i.Description, i.Amount)));
+    deducted.AddRange(Model.Items.Where(i => i.Kind == SettlementItemKind.Asset && !i.Returned && i.Amount > 0).Select(i => ($"Not returned: {i.Description}", i.Amount)));
+    deducted.AddRange(Model.Items.Where(i => i.Kind == SettlementItemKind.OtherDeduction).Select(i => (i.Description, i.Amount)));
+    var rows = Math.Max(payable.Count, deducted.Count);
+    var assets = Model.Items.Where(i => i.Kind == SettlementItemKind.Asset).ToList();
+}
+@section Head {
+    <style>
+        .sheet { font-size: 13px; }
+        .sheet table { border-collapse: collapse; width: 100%; }
+        .sheet th, .sheet td { border: 1px solid #cbd5e1; padding: 4px 6px; vertical-align: top; }
+        .sheet thead th { background: #f1f5f9; font-weight: 600; }
+        .sheet td.n, .sheet th.n { text-align: right; white-space: nowrap; }
+        .sheet .grand td { background: #e2e8f0; font-weight: 700; }
+        .sheet .k { color: #475569; width: 18%; }
+        .sheet h3 { font-size: 14px; font-weight: 700; margin: 16px 0 6px; }
+        .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin-bottom: 12px; }
+        .sheet-centre { text-align: center; }
+        .sheet-status { text-align: right; }
+        .sheet-company { display: flex; justify-content: center; align-items: center; gap: 14px; }
+        .sheet-company img { max-height: 56px; }
+        .sheet-company-name { font-size: 20px; font-weight: 700; }
+        .sheet-title { font-size: 16px; font-weight: 700; margin-top: 4px; }
+        .net { font-size: 15px; font-weight: 700; margin-top: 10px; text-align: right; }
+        .signoff { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin-top: 56px; }
+        .signoff div { border-top: 1px solid #334155; padding-top: 4px; text-align: center; }
+        .ack { margin-top: 28px; }
+        @@media print {
+            @@page { size: A4 portrait; margin: 10mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .sheet { font-size: 11px; }
+            .sheet tr { break-inside: avoid; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+}
+<div class="no-print">
+    <a class="back-link" asp-action="Settlement" asp-route-id="@Model.Id"><i class="bi bi-arrow-left"></i> @Model.EmployeeName</a>
+    <div class="page-head">
+        <div><h1>Final settlement statement</h1><p>Print it or save it as PDF, for signatures.</p></div>
+        <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+    </div>
+    @if (!Model.IsLocked) { <div class="alert alert-warning small py-2"><i class="bi bi-exclamation-triangle me-1"></i>This settlement is a draft: the figures can still change.</div> }
+</div>
+
+<div class="card"><div class="card-body sheet">
+    <div class="sheet-head">
+        <div></div>
+        <div class="sheet-centre">
+            <div class="sheet-company">
+                @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" /> }
+                <div class="sheet-company-name">@(company.LegalName ?? company.Name)</div>
+            </div>
+            <div class="sheet-title">Final Settlement</div>
+        </div>
+        <div class="sheet-status small">
+            <div><strong>@Model.Status</strong>@(Model.PaidOn is { } p ? $" on {Ui.Date(p)}" : "")</div>
+            <div class="text-muted">Printed @DateTime.Now.ToString("dd MMM yyyy HH:mm")</div>
+        </div>
+    </div>
+
+    <table>
+        <tbody>
+            <tr><td class="k">Name</td><td>@Model.EmployeeName</td><td class="k">Employee code</td><td>@Model.EmployeeCode</td></tr>
+            <tr><td class="k">Father / husband</td><td>@Model.FatherName</td><td class="k">Designation</td><td>@Model.Designation</td></tr>
+            <tr><td class="k">Department</td><td>@Model.Department</td><td class="k">Branch</td><td>@Model.Branch</td></tr>
+            <tr><td class="k">Date of joining</td><td>@Ui.Date(Model.DateOfJoining)</td><td class="k">Last working day</td><td>@Ui.Date(Model.LeftOn)</td></tr>
+            <tr><td class="k">Service</td><td>@Model.ServiceYears years, @Model.ServiceMonths months, @Model.ServiceDays days</td><td class="k">Separation</td><td>@Model.SeparationType?.Humanize()@(Model.ResignationDate is { } r ? $", resigned {Ui.Date(r)}" : "")</td></tr>
+            <tr><td class="k">Gross salary</td><td>@Ui.Money(Model.MonthlyGross)</td><td class="k">Basic salary</td><td>@Ui.Money(Model.Basic)</td></tr>
+        </tbody>
+    </table>
+
+    <h3>Settlement</h3>
+    <table>
+        <thead><tr><th>Payable</th><th class="n">Amount</th><th>Deductions</th><th class="n">Amount</th></tr></thead>
+        <tbody>
+        @for (var i = 0; i < rows; i++)
+        {
+            <tr>
+                <td>@(i < payable.Count ? payable[i].Label : "")</td><td class="n">@(i < payable.Count ? Ui.Money(payable[i].Amount) : "")</td>
+                <td>@(i < deducted.Count ? deducted[i].Label : "")</td><td class="n">@(i < deducted.Count ? Ui.Money(deducted[i].Amount) : "")</td>
+            </tr>
+        }
+        @if (rows == 0) { <tr><td colspan="4" class="text-muted">Nothing to pay or deduct.</td></tr> }
+        <tr class="grand"><td>Total payable</td><td class="n">@Ui.Money(Model.TotalEarnings)</td><td>Total deductions</td><td class="n">@Ui.Money(Model.TotalDeductions)</td></tr>
+        </tbody>
+    </table>
+    <div class="net">@(Model.NetPayable < 0 ? "Amount owed by the employee" : "Net amount payable"): @currency @Ui.Money(Math.Abs(Model.NetPayable))</div>
+    @if (Model.SalaryPaidInPayroll) { <p class="small mt-2 mb-0">The salary for @Model.LeftOn.ToString("MMMM yyyy") was paid in that month's payroll.</p> }
+    else if (salary.Count > 0) { <p class="small mt-2 mb-0">Salary for @Model.LeftOn.ToString("MMMM yyyy"): @Model.PayableDays.ToString("0.##") of @Model.SalaryDaysInPeriod.ToString("0.##") days paid, net @Ui.Money(salaryNet).</p> }
+    @if (Model.PfPayout > 0)
+    {
+        <p class="small mb-0">Provident fund: balance @Ui.Money(Model.PfBalance)@(Model.PfLoanRecovered > 0 ? $" + loan recovered {Ui.Money(Model.PfLoanRecovered)}" : "")@(Model.PfEmployeeShare + Model.PfEmployerShare > 0 ? $" + last month's contributions {Ui.Money(Model.PfEmployeeShare + Model.PfEmployerShare)}" : "")@(Model.PfPayoutChanged ? $" = {Ui.Money(Model.PfPayoutCalculated)}, of which {Ui.Money(Model.PfPayout)} is paid out" : "").</p>
+    }
+
+    @if (assets.Count > 0)
+    {
+        <h3>Company assets</h3>
+        <table>
+            <thead><tr><th>Asset</th><th>Returned</th></tr></thead>
+            <tbody>
+            @foreach (var a in assets) { <tr><td>@a.Description</td><td>@(a.Returned ? "Yes" : a.Amount > 0 ? $"No, {Ui.Money(a.Amount)} deducted" : "No")</td></tr> }
+            </tbody>
+        </table>
+    }
+    @if (Model.Notes is not null) { <p class="mt-3 mb-0"><strong>Notes:</strong> @Model.Notes</p> }
+    <p class="small mt-2 mb-0">Paid by @Model.PaymentMode.Humanize().ToLowerInvariant()@(Model.PaymentMode == PaymentMode.BankTransfer
+        ? (string.Join(" ", new[] { Model.BankName, Model.Iban ?? Model.BankAccountNo }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } account ? $": {Model.BankAccountTitle ?? Model.EmployeeName}, {account}" : " (no account on file)")
+        : "").</p>
+
+    <div class="signoff small">
+        <div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Finance</div>
+    </div>
+    <div class="ack small">
+        I have received the amount above in full and final settlement of all my dues, and have no further claim on @(company.LegalName ?? company.Name).
+        <div class="signoff" style="grid-template-columns: repeat(2, 1fr); margin-top: 40px;"><div>Employee's signature</div><div>Date</div></div>
+    </div>
+</div></div>

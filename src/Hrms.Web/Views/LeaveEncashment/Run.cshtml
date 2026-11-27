@@ -1,0 +1,221 @@
+@model LeaveEncashmentRun
+@using System.Globalization
+@using Hrms.Web.Controllers
+@using Hrms.Web.Services.Payroll
+@{
+    var name = LeaveEncashmentService.Name(Model);
+    ViewData["Title"] = $"Leave encashment {name}";
+    var lines = (List<LeaveEncashmentLine>)ViewBag.Lines;
+    string currency = ViewBag.Currency;
+    var editable = !Model.IsLocked && Access.Can(Permissions.PayrollManage);
+    var paying = lines.Where(l => l.Days > 0).ToList();
+    var problems = lines.Count(l => l.Message is not null && l.Days > 0);
+    var byHand = lines.Where(l => !LeaveEncashmentController.InBankFile(l) && l.NetAmount > 0).ToList();
+    var steps = new[] { PayoutStatus.Draft, PayoutStatus.Approved, PayoutStatus.Paid };
+    var allBranches = Model.BranchId is null;
+    string Num(decimal? v) => v?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> Leave encashment</a>
+@if (ViewBag.Partial is true)
+{
+    <div class="alert alert-light border small py-2"><i class="bi bi-funnel me-1"></i>Only the employees you can see are listed.</div>
+}
+<div class="page-head">
+    <div>
+        <h1>@Model.LeaveType!.Name @Model.Year@if (Model.Branch is { } b) { <span class="text-muted fw-normal"> · @b.Name</span> } <span class="badge @Ui.RunBadge(Model.Status) align-middle fs-6">@Model.Status</span></h1>
+        <p>One day's pay = @LeaveEncashmentController.Basis(Model), salary as on @Ui.Date(Model.SalaryOn)@(Model.MaxDays is { } m ? $" · at most {m:0.##} days each" : "")@(Model.CalculatedAtUtc is { } c ? $" · worked out {c.ToLocalTime():dd MMM HH:mm} by {Model.CalculatedBy}" : "")@(Model.ApprovedBy is null ? "" : $" · approved by {Model.ApprovedBy}")</p>
+        @if (Model.Notes is not null) { <p class="small">@Model.Notes</p> }
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (editable)
+        {
+            <form asp-action="Recalculate" asp-route-id="@Model.Id" method="post"><button class="btn btn-light border" title="Again from today's leave balances and salaries"><i class="bi bi-arrow-repeat me-1"></i>Recalculate</button></form>
+        }
+        @if (Model.Status == PayoutStatus.Draft && Access.Can(Permissions.PayrollApprove))
+        {
+            <form asp-action="Approve" asp-route-id="@Model.Id" method="post" data-confirm="Approve the @name encashment: @paying.Count employee(s), @paying.Sum(l => l.Days).ToString("#,0.##") days, @Ui.Money(paying.Sum(l => l.NetAmount)) @currency net of tax? The days are taken off their leave balances.">
+                <button class="btn btn-success" @(problems > 0 ? "disabled" : "") title="@(problems > 0 ? "Some people have no day's pay: fix them or make their days 0" : "")"><i class="bi bi-check2-circle me-1"></i>Approve</button></form>
+        }
+        @if (Model.Status == PayoutStatus.Approved)
+        {
+            @if (Access.Can(Permissions.PayrollPay))
+            {
+                <form asp-action="Paid" asp-route-id="@Model.Id" method="post" class="d-flex gap-1"><input type="date" name="paidOn" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" style="width:150px" aria-label="Paid on" /><button class="btn btn-success"><i class="bi bi-bank me-1"></i>Mark paid</button></form>
+            }
+            @if (Access.Can(Permissions.PayrollApprove))
+            {
+                <form asp-action="Reopen" asp-route-id="@Model.Id" method="post" data-confirm="Reopen this encashment? The days go back on everyone's leave balance."><button class="btn btn-light border">Reopen</button></form>
+            }
+        }
+        <a class="btn btn-light border" asp-action="Sheet" asp-route-id="@Model.Id"><i class="bi bi-printer me-1"></i>Encashment sheet</a>
+        <a class="btn btn-light border" asp-action="Export" asp-route-id="@Model.Id"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+        @if (Model.IsLocked && Access.Can(Permissions.PayrollPay))
+        {
+            <a class="btn btn-light border" asp-action="BankFile" asp-route-id="@Model.Id"><i class="bi bi-filetype-csv me-1"></i>Bank file</a>
+        }
+        @if (editable)
+        {
+            <form asp-action="Delete" asp-route-id="@Model.Id" method="post" data-confirm="Delete this leave encashment?"><button class="btn btn-light border text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+        }
+    </div>
+</div>
+
+<div class="d-flex gap-2 mb-3 flex-wrap small">
+    @foreach (var s in steps)
+    {
+        var reached = (int)Model.Status >= (int)s;
+        <span class="chip @(reached ? "border-primary text-primary" : "text-muted")"><i class="bi @(reached ? "bi-check-circle-fill" : "bi-circle")"></i>@s</span>
+    }
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-indigo"><i class="bi bi-people"></i></div><div><div class="stat-value">@paying.Count</div><div class="stat-label">Employees encashing</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-sky"><i class="bi bi-calendar2-check"></i></div><div><div class="stat-value" id="statDays">@paying.Sum(l => l.Days).ToString("#,0.##")</div><div class="stat-label">Days encashed</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-amber"><i class="bi bi-percent"></i></div><div><div class="stat-value" id="statTax">@Ui.Money(paying.Sum(l => l.Tax))</div><div class="stat-label">Tax on @Ui.Money(paying.Sum(l => l.Amount)) gross</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon tint-green"><i class="bi bi-cash-coin"></i></div><div><div class="stat-value" id="statNet">@Ui.Money(paying.Sum(l => l.NetAmount))</div><div class="stat-label">Net payable (@currency)</div></div></div></div>
+</div>
+
+@if (problems > 0)
+{
+    <div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-exclamation-triangle"></i><div><strong>@problems employee(s)</strong> have no day's pay to work from (marked below). Set their salary and recalculate, or make their days 0, before approving.</div></div>
+}
+@if (Model.IsLocked && byHand.Count > 0)
+{
+    <div class="alert alert-light border small"><i class="bi bi-cash me-1"></i>Not in the bank file, to pay by hand: @string.Join(", ", byHand.Select(l => $"{l.EmployeeName} ({(l.PaymentMode == PaymentMode.BankTransfer ? "no account on file" : l.PaymentMode.Humanize().ToLowerInvariant())})")).</div>
+}
+
+@if (editable)
+{
+    <details class="card mb-3">
+        <summary class="card-header" style="cursor:pointer"><i class="bi bi-sliders"></i> Settings</summary>
+        <form asp-action="Settings" asp-route-id="@Model.Id" method="post">
+            <div class="card-body"><partial name="_Settings" model="Model" /></div>
+            <div class="card-body border-top"><button class="btn btn-primary"><i class="bi bi-calculator me-1"></i>Save and work out again</button>
+                <span class="small text-muted ms-2">Days changed by hand are kept where they still fit.</span></div>
+        </form>
+    </details>
+}
+
+<form asp-action="Days" asp-route-id="@Model.Id" method="post" class="card" id="daysForm">
+    <div class="card-header justify-content-between flex-wrap gap-2">
+        <span><i class="bi bi-person-lines-fill"></i> Employees · @lines.Count with unused @Model.LeaveType.Name.ToLowerInvariant()</span>
+        @if (editable && lines.Count > 0)
+        {
+            <span class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-light border" data-fill="full">Full balance for everyone</button>
+                <button type="button" class="btn btn-sm btn-light border" data-fill="zero">0 for everyone</button>
+            </span>
+        }
+    </div>
+    @if (lines.Count == 0)
+    {
+        <div class="card-body text-muted"><i class="bi bi-info-circle me-1"></i>Nobody has unused @Model.LeaveType.Name.ToLowerInvariant() left in @Model.Year@(Model.Branch is { } br ? $" at {br.Name}" : ""). Days already carried forward into @(Model.Year + 1) don't count.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr>
+                    <th>Employee</th><th>Department</th>@if (allBranches) { <th>Branch</th> }
+                    <th class="text-end">Balance</th>
+                    <th class="text-end" style="width:130px">Encash (days)</th>
+                    <th class="text-end">Gross salary</th>
+                    <th class="text-end">Per day</th>
+                    <th class="text-end">Amount</th>
+                    <th class="text-end">Tax</th>
+                    <th class="text-end">Net</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var l in lines)
+                {
+                    var cap = LeaveEncashmentService.Cap(Model, l);
+                    <tr data-monthly="@Num(l.MonthlyAmount)" data-tax="@Num(l.MonthlyTax)">
+                        <td><span class="person-name">@l.EmployeeName</span>
+                            <div class="person-sub">@l.EmployeeCode@(l.Designation is null ? "" : $" · {l.Designation}")</div>
+                            @if (l.LeftOn is { } left) { <span class="badge text-bg-light border mt-1">Left @Ui.Date(left)</span> }</td>
+                        <td>@(l.Department ?? "—")</td>
+                        @if (allBranches) { <td>@(l.Branch ?? "—")</td> }
+                        <td class="text-end">@l.Balance.ToString("0.##")
+                            @if (l.DaysEmployed is { } worked)
+                            {
+                                <div class="small text-muted text-nowrap" title="Pro rata: the year's @Model.LeaveType.AnnualDays.ToString("0.##") days × @worked days worked ÷ @(DateTime.IsLeapYear(Model.Year) ? 366 : 365)">prorata @l.Entitled.ToString("0.##") of @Model.LeaveType.AnnualDays.ToString("0.##")</div>
+                            }</td>
+                        <td class="text-end">
+                            @if (editable)
+                            {
+                                <input type="number" name="days[@l.EmployeeId]" value="@Num(l.Days)" data-full="@Num(cap)" min="0" max="@Num(cap)" step="0.01"
+                                       class="form-control form-control-sm text-end encash-days" required aria-label="Days to encash for @l.EmployeeName" />
+                            }
+                            else { <span class="fw-semibold">@l.Days.ToString("0.##")</span> }
+                            @if (l.DaysChanged) { <div class="small text-muted mt-1">changed by hand</div> }
+                        </td>
+                        <td class="text-end text-nowrap">@if (l.Message is not null) { <span class="badge text-bg-warning text-wrap">@l.Message</span> } else { @Ui.Money(l.MonthlyAmount) }</td>
+                        <td class="text-end text-nowrap">@Ui.Money(l.PerDay)</td>
+                        <td class="text-end text-nowrap encash-amount">@Ui.Money(l.Amount)</td>
+                        <td class="text-end text-nowrap"><span class="encash-tax">@Ui.Money(l.Tax)</span>
+                            @if (l.MonthlyTax is { } mt) { <div class="small text-muted">of @Ui.Money(mt) a month</div> }</td>
+                        <td class="text-end text-nowrap fw-semibold encash-net">@Ui.Money(l.NetAmount)</td>
+                    </tr>
+                }
+                </tbody>
+                <tfoot><tr class="fw-semibold">
+                    <td colspan="@(allBranches ? 4 : 3)" class="text-end">Total</td>
+                    <td class="text-end" id="totalDays">@paying.Sum(l => l.Days).ToString("#,0.##")</td>
+                    <td colspan="2"></td>
+                    <td class="text-end text-nowrap" id="totalAmount">@Ui.Money(paying.Sum(l => l.Amount))</td>
+                    <td class="text-end text-nowrap" id="totalTax">@Ui.Money(paying.Sum(l => l.Tax))</td>
+                    <td class="text-end text-nowrap" id="totalNet">@Ui.Money(paying.Sum(l => l.NetAmount))</td>
+                </tr></tfoot>
+            </table>
+        </div>
+        <div class="card-body border-top small text-muted">
+            Tax is the employee's monthly income tax, as on the salary in their employee record, for the same days: monthly tax ÷ @Num(Model.DaysInMonth) × days.
+            Someone who left during the year earns leave pro rata: the year's days × the days they worked ÷ the days in the year.
+        </div>
+        @if (editable)
+        {
+            <div class="card-body border-top d-flex gap-2 align-items-center flex-wrap">
+                <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save days</button>
+                <span class="small text-muted">Amounts and tax update as you type; save to keep them.</span>
+            </div>
+        }
+    }
+</form>
+
+@section Scripts {
+    <script>
+    (() => {
+        const form = document.getElementById("daysForm");
+        const inputs = [...form.querySelectorAll(".encash-days")];
+        if (inputs.length === 0) return;
+        const divisor = @Num(Model.DaysInMonth), decimals = @((int)ViewBag.Decimals);
+        const round = v => Math.round(v * 10 ** decimals) / 10 ** decimals;
+        const money = v => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        function refresh() {
+            let days = 0, total = 0, tax = 0;
+            inputs.forEach(i => {
+                const row = i.closest("tr"), monthly = parseFloat(row.dataset.monthly), d = parseFloat(i.value) || 0;
+                days += d;
+                if (isNaN(monthly)) return;
+                // A month's gross and a month's tax, each for the days.
+                const amount = round(Math.round(monthly / divisor) * d), t = round((parseFloat(row.dataset.tax) || 0) * d / divisor);
+                total += amount;
+                tax += t;
+                row.querySelector(".encash-amount").textContent = money(amount);
+                row.querySelector(".encash-tax").textContent = money(t);
+                row.querySelector(".encash-net").textContent = money(amount - t);
+            });
+            for (const [id, v] of [["totalDays", days], ["statDays", days], ["totalAmount", total], ["totalTax", tax], ["statTax", tax], ["totalNet", total - tax], ["statNet", total - tax]]) {
+                const el = document.getElementById(id);
+                if (el) el.textContent = money(v);
+            }
+        }
+        form.addEventListener("input", refresh);
+        form.querySelectorAll("[data-fill]").forEach(b => b.addEventListener("click", () => {
+            inputs.forEach(i => i.value = b.dataset.fill === "zero" ? 0 : i.dataset.full);
+            refresh();
+        }));
+    })();
+    </script>
+}

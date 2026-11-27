@@ -1,0 +1,2 @@
+@model RequestStatus
+<span class="badge @(Model switch { RequestStatus.Approved => "text-bg-success", RequestStatus.Rejected => "text-bg-danger", RequestStatus.Pending => "text-bg-warning", _ => "text-bg-secondary" })">@Model</span>

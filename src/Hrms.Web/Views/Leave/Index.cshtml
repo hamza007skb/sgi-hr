@@ -1,0 +1,49 @@
+@model List<LeaveRequest>
+@{
+    ViewData["Title"] = "Leave";
+    int year = ViewBag.Year;
+    int pending = ViewBag.Pending;
+    var status = ViewBag.Status as RequestStatus?;
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>Leave requests @year</h1><p>@Model.Count shown · <a asp-controller="Approvals" asp-action="Index">@pending pending approval</a></p></div>
+    <a class="btn btn-primary" asp-action="Apply"><i class="bi bi-plus-lg me-1"></i> Record leave</a>
+</div>
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label" for="q">Employee</label><input id="q" name="q" value="@ViewBag.Q" class="form-control" placeholder="Name or code" /></div>
+        <div class="col-md-3"><label class="form-label" for="leaveTypeId">Type</label><select id="leaveTypeId" name="leaveTypeId" class="form-select" asp-items="ViewBag.Types"><option value="">All</option></select></div>
+        <div class="col-md-2"><label class="form-label" for="status">Status</label><select id="status" name="status" class="form-select" asp-items="Ui.EnumOptions<RequestStatus>(status)"><option value="">All</option></select></div>
+        <div class="col-md-2"><label class="form-label" for="year">Year</label><input id="year" name="year" type="number" value="@year" class="form-control" /></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-primary">Filter</button></div>
+    </div>
+</form>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th class="text-end">Days</th><th>Reason</th><th>Status</th><th>Decided</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model)
+            {
+                <tr>
+                    <td><a class="person text-decoration-none" asp-controller="Employees" asp-action="Details" asp-route-id="@r.EmployeeId">@Html.Avatar(r.Employee!, "avatar-sm")<span><span class="person-name d-block">@r.Employee!.FullName</span><span class="person-sub">@r.Employee.Department?.Name</span></span></a></td>
+                    <td><span class="leave-chip" style="background:@r.LeaveType?.Color"></span>@r.LeaveType?.Name</td>
+                    <td class="text-nowrap">@r.FromDate.ToString("dd MMM")@(r.ToDate != r.FromDate ? $" – {r.ToDate:dd MMM}" : "")@if (r.IsHalfDay) { <span class="chip ms-1">@r.HalfDaySession.Humanize()</span> }</td>
+                    <td class="text-end">@r.Days.ToString("0.#")</td>
+                    <td class="small text-muted" style="max-width:260px">@r.Reason</td>
+                    <td><partial name="_LeaveStatus" model="r.Status" /></td>
+                    <td class="small">@(r.DecidedBy ?? "—")@if (r.DecisionNote is not null) { <div class="text-muted">@r.DecisionNote</div> }</td>
+                    <td class="text-end">
+                        @if (r.Status is RequestStatus.Pending or RequestStatus.Approved)
+                        {
+                            <form asp-action="Cancel" asp-route-id="@r.Id" method="post" data-confirm="Cancel this leave? Attendance for those days will be recalculated."><button class="btn btn-sm btn-light text-danger" title="Cancel"><i class="bi bi-x-circle"></i></button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-calendar2-x"></i>No leave requests match.</div> }
+    </div>
+</div>

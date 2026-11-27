@@ -1,0 +1,111 @@
+@model ExpenseForm
+@{
+    var editing = Model.Id is not null;
+    ViewData["Title"] = editing ? "Edit expense" : "Record expense";
+    var heads = (List<ExpenseHead>)ViewBag.Heads;
+    string currency = ViewBag.Currency;
+    var back = Model.EmployeeId > 0 && Model.TryMonth(out var by, out var bm)
+        ? Url.Action("Employee", new { id = Model.EmployeeId, year = by, month = bm })
+        : Url.Action("Index");
+}
+<partial name="_Tabs" />
+<a class="back-link" href="@back"><i class="bi bi-arrow-left"></i> Back</a>
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:760px" id="expenseForm">
+    <div class="card-header"><i class="bi bi-receipt"></i> @ViewData["Title"]</div>
+    <div class="card-body row g-3">
+        @if (ViewBag.FormError is string error)
+        {
+            <div class="col-12"><div class="alert @(Model.NeedsReason ? "alert-warning" : "alert-danger") mb-0"><i class="bi bi-exclamation-triangle me-1"></i>@error</div></div>
+        }
+        <div class="col-md-8"><label class="form-label req" asp-for="EmployeeId">Employee</label>
+            <select asp-for="EmployeeId" class="form-select" asp-items="ViewBag.Employees" required data-searchable="Type a name or code…"><option value="">— Select —</option></select>
+            <span asp-validation-for="EmployeeId" class="text-danger small"></span></div>
+        <div class="col-md-4"><label class="form-label req" asp-for="Period">Counts against</label>
+            <input asp-for="Period" type="month" class="form-control" required />
+            <span asp-validation-for="Period" class="text-danger small"></span></div>
+        <div class="col-md-8"><label class="form-label req" asp-for="ExpenseHeadId">Expense</label>
+            <select asp-for="ExpenseHeadId" class="form-select" required>
+                <option value="">— Select —</option>
+                @foreach (var h in heads)
+                {
+                    <option value="@h.Id" data-litres="@(h.Unit == ExpenseUnit.Litres ? "1" : "0")" selected="@(h.Id == Model.ExpenseHeadId)">@h.Name@(h.Unit == ExpenseUnit.Litres ? " (litres)" : "")</option>
+                }
+            </select>
+            <div class="form-text" id="usageHint"></div>
+            <span asp-validation-for="ExpenseHeadId" class="text-danger small"></span></div>
+        <div class="col-md-4"><label class="form-label req" asp-for="Date">Slip date</label>
+            <input asp-for="Date" type="date" class="form-control" required max="@DateTime.Today.ToString("yyyy-MM-dd")" /></div>
+        <div class="col-md-4" id="litresBox"><label class="form-label req" asp-for="Quantity">Litres</label>
+            <input asp-for="Quantity" type="number" min="0.01" step="0.01" inputmode="decimal" class="form-control" /></div>
+        <div class="col-md-4"><label class="form-label req" asp-for="Amount">Amount paid (@currency)</label>
+            <input asp-for="Amount" type="number" min="0.01" step="0.01" inputmode="decimal" class="form-control" required />
+            <div class="form-text" id="rateHint"></div>
+            <span asp-validation-for="Amount" class="text-danger small"></span></div>
+        <div class="col-md-4"><label class="form-label" asp-for="Reference">Slip no.</label>
+            <input asp-for="Reference" class="form-control" maxlength="50" /></div>
+        <div class="col-12"><label class="form-label" asp-for="Notes">Notes</label>
+            <input asp-for="Notes" class="form-control" maxlength="300" placeholder="Optional, e.g. the pump or the bill period" /></div>
+        <div class="col-12" id="reasonBox" hidden="@(!Model.NeedsReason)"><label class="form-label req" asp-for="OverLimitReason">Why accept it over the limit?</label>
+            <input asp-for="OverLimitReason" class="form-control" maxlength="300" placeholder="e.g. Approved by the CEO for the Lahore visit" />
+            <div class="form-text">This takes the employee over their monthly limit. The reason is kept with the slip.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2 flex-wrap align-items-center">
+        <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save</button>
+        @if (!editing)
+        {
+            <button class="btn btn-light border" name="next" value="another">Save and add another</button>
+            <div class="form-check ms-1"><input asp-for="KeepEmployee" class="form-check-input" /><label class="form-check-label small" asp-for="KeepEmployee">for the same employee</label></div>
+        }
+        <a class="btn btn-light ms-auto" href="@back">Cancel</a>
+    </div>
+</form>
+@section Scripts {
+    <script>
+        (() => {
+            const form = document.getElementById("expenseForm");
+            const employee = form.EmployeeId, month = form.Period, head = form.ExpenseHeadId, litres = form.Quantity, amount = form.Amount;
+            const litresBox = document.getElementById("litresBox"), reasonBox = document.getElementById("reasonBox");
+            const usageHint = document.getElementById("usageHint"), rateHint = document.getElementById("rateHint");
+            const exceptId = @Json.Serialize(Model.Id);
+            let usage = [];
+            const isLitres = () => head.selectedOptions[0]?.dataset.litres === "1";
+            const money = n => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+            function update() {
+                litresBox.hidden = !isLitres();
+                litres.required = isLitres();
+                const u = usage.find(x => x.headId === +head.value);
+                usageHint.textContent = u ? u.text + "." : (employee.value && head.value ? "No limit and nothing claimed yet this month." : "");
+                const l = parseFloat(litres.value), a = parseFloat(amount.value);
+                rateHint.textContent = isLitres() && l > 0 && a > 0 ? `${money(a / l)} a litre` : "";
+                // Over the limit with this slip? Then a reason is needed.
+                const adding = isLitres() ? l : a;
+                const over = !!u && u.limit !== null && adding > 0 && u.used + adding > u.limit;
+                // A strict head (medical) can't go over at all, so there is no reason to give.
+                if (over && !u.strict) reasonBox.hidden = false;
+                if (u?.strict) reasonBox.hidden = true;
+                form.OverLimitReason.required = !reasonBox.hidden && over;
+                usageHint.classList.toggle("text-danger", over);
+                if (over) usageHint.textContent += ` This slip takes it to ${money(u.used + adding)}${u.litres ? " L" : ""}, over the limit.` + (u.strict ? " It can't go over, so this slip won't save." : "");
+            }
+            async function load() {
+                usage = [];
+                if (employee.value && month.value) {
+                    const q = new URLSearchParams({ employeeId: employee.value, month: month.value });
+                    if (exceptId) q.set("exceptId", exceptId);
+                    try { usage = await (await fetch("@Url.Action("Usage")?" + q)).json(); } catch { }
+                }
+                update();
+            }
+            employee.addEventListener("change", load);
+            month.addEventListener("change", load);
+            [head, litres, amount].forEach(el => el.addEventListener("input", update));
+            head.addEventListener("change", update);
+            // A slip's month is usually its own; follow the date until the month is picked by hand.
+            let monthTouched = @Json.Serialize(editing);
+            month.addEventListener("input", () => monthTouched = true);
+            form.Date.addEventListener("change", () => { if (!monthTouched && form.Date.value) { month.value = form.Date.value.slice(0, 7); load(); } });
+            load();
+        })();
+    </script>
+}

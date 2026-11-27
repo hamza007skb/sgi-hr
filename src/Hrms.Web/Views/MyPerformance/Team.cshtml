@@ -1,0 +1,146 @@
+@using Hrms.Web.Controllers
+@{
+    ViewData["Title"] = "My team";
+    var rows = (List<MyPerformanceController.TeamRow>)ViewBag.Rows;
+    var queue = (List<Appraisal>)ViewBag.Queue;
+    var secondLevel = (List<Appraisal>)ViewBag.SecondLevel;
+    var selected = ViewBag.Selected as Employee;
+    var scale = (List<RatingLevel>)ViewBag.Scale;
+}
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> My performance</a>
+<div class="page-head">
+    <div><h1>My team</h1><p>Agree goals, follow progress, give feedback and review your direct reports.</p></div>
+</div>
+
+@if (queue.Count > 0)
+{
+    <div class="card mb-3 border-warning">
+        <div class="card-header"><i class="bi bi-inbox"></i> Waiting for you</div>
+        <ul class="list-group list-group-flush">
+            @foreach (var a in queue)
+            {
+                var what = a.Stage switch
+                {
+                    AppraisalStage.GoalSetting => "agree goals, then start the review",
+                    AppraisalStage.ManagerReview => "manager review" + (a.AppraisalCycle!.ManagerReviewDue is { } d ? $", due {d:d MMM}" : ""),
+                    _ => "second-level review"
+                };
+                <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" asp-action="Appraisal" asp-route-id="@a.Id">
+                    <span class="person">@Html.Avatar(a.Employee!, "avatar-sm")<span><span class="person-name">@a.Employee!.FullName</span><span class="person-sub d-block">@a.AppraisalCycle!.Name: @what</span></span></span>
+                    <span class="badge @PerfUi.StageBadge(a.Stage)">@PerfUi.StageLabel(a.Stage)</span>
+                </a>
+            }
+        </ul>
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-5">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-people"></i> Direct reports</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var r in rows)
+                {
+                    <a class="list-group-item list-group-item-action @(selected?.Id == r.Employee.Id ? "active-soft" : "")" asp-action="Team" asp-route-employeeId="@r.Employee.Id">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <span class="person">@Html.Avatar(r.Employee, "avatar-sm")<span><span class="person-name">@r.Employee.FullName</span><span class="person-sub d-block">@(r.Employee.Designation?.Title ?? "—")</span></span></span>
+                            <span class="text-end small">
+                                @if (r.Proposed > 0) { <span class="badge text-bg-warning">@r.Proposed to agree</span> }
+                                @if (r.Current is { } c) { <span class="badge @PerfUi.StageBadge(c.Stage)">@PerfUi.StageLabel(c.Stage)</span> }
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 mt-2 small text-muted"><div class="bar-track flex-grow-1"><div class="bar-fill" style="width:@r.Progress%"></div></div>@r.Goals goal(s) · @r.Progress%</div>
+                    </a>
+                }
+                @if (rows.Count == 0) { <li class="list-group-item text-muted small">Nobody reports to you. Direct reports come from <em>Reports to</em> on each employee.</li> }
+            </ul>
+        </div>
+        @if (secondLevel.Count > 0)
+        {
+            <div class="card mb-3">
+                <div class="card-header"><i class="bi bi-diagram-2"></i> Reviews you sign off later</div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var a in secondLevel)
+                    {
+                        <a class="list-group-item list-group-item-action small d-flex justify-content-between" asp-action="Appraisal" asp-route-id="@a.Id"><span>@a.Employee!.FullName · @a.AppraisalCycle!.Name</span><span class="badge @PerfUi.StageBadge(a.Stage)">@PerfUi.StageLabel(a.Stage)</span></a>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+    <div class="col-xl-7">
+        @if (selected is null)
+        {
+            <div class="card"><div class="empty py-5"><i class="bi bi-person-lines-fill"></i>Choose someone to see their goals, feedback and reviews.</div></div>
+        }
+        else
+        {
+            var goals = (List<EmployeeGoal>)ViewBag.SelectedGoals;
+            var fb = (List<PerformanceFeedback>)ViewBag.SelectedFeedback;
+            var appraisals = (List<Appraisal>)ViewBag.SelectedAppraisals;
+            var plans = (List<ImprovementPlan>)ViewBag.SelectedPlans;
+            var proposed = goals.Count(g => g.Status == GoalStatus.Proposed);
+            <div class="card mb-3">
+                <div class="card-header justify-content-between">
+                    <span class="person">@Html.Avatar(selected, "avatar-sm")<span><span class="person-name">@selected.FullName</span> <span class="person-sub">@(selected.Designation?.Title ?? "") · @(selected.Department?.Name ?? "")</span></span></span>
+                    <span class="d-flex gap-1">
+                        <a class="btn btn-sm btn-light border" asp-action="EditGoal" asp-route-employeeId="@selected.Id"><i class="bi bi-plus-lg me-1"></i>Goal</a>
+                        <a class="btn btn-sm btn-light border" asp-action="EditPlan" asp-route-employeeId="@selected.Id" title="Start an improvement plan"><i class="bi bi-life-preserver"></i></a>
+                    </span>
+                </div>
+                <div class="card-body">
+                    @if (proposed > 0)
+                    {
+                        <div class="alert alert-warning d-flex align-items-center gap-2 py-2">
+                            <span class="flex-grow-1 small">@proposed goal(s) proposed by @selected.FirstName. Check them (edit if needed), then agree.</span>
+                            <form asp-action="ApproveGoals" asp-route-employeeId="@selected.Id" method="post"><button class="btn btn-sm btn-success"><i class="bi bi-check2-all me-1"></i>Agree all</button></form>
+                        </div>
+                    }
+                    @foreach (var g in goals)
+                    {
+                        <partial name="_GoalCard" model="g" view-data="@(new ViewDataDictionary(ViewData) { ["CanCheckIn"] = true, ["CanEdit"] = true, ["CanRemove"] = true })" />
+                    }
+                    @if (goals.Count == 0) { <div class="empty"><i class="bi bi-bullseye"></i>No goals yet.</div> }
+                </div>
+            </div>
+            <div class="card mb-3">
+                <div class="card-header"><i class="bi bi-chat-heart"></i> Feedback and notes</div>
+                <div class="card-body">
+                    <form asp-action="Feedback" method="post" class="mb-3">
+                        <input type="hidden" name="employeeId" value="@selected.Id" />
+                        <input type="hidden" name="returnUrl" value="@Url.Action("Team", new { employeeId = selected.Id })" />
+                        <textarea name="text" class="form-control mb-2" rows="2" maxlength="2000" placeholder="Something worth remembering at review time…" required></textarea>
+                        <div class="d-flex gap-2 align-items-center">
+                            <select name="kind" class="form-select form-select-sm" style="max-width:260px">
+                                <option value="@((int)FeedbackKind.PrivateNote)">Private note (only you and HR)</option>
+                                <option value="@((int)FeedbackKind.Praise)">Praise (shared with @selected.FirstName)</option>
+                                <option value="@((int)FeedbackKind.Suggestion)">Suggestion (shared with @selected.FirstName)</option>
+                            </select>
+                            <button class="btn btn-sm btn-primary">Save</button>
+                        </div>
+                    </form>
+                    <ul class="list-plain small">
+                        @foreach (var f in fb)
+                        {
+                            <li class="mb-2"><i class="bi @PerfUi.FeedbackIcon(f.Kind) me-1"></i><strong>@f.FromName</strong> <span class="text-muted">· @Ui.Date(f.CreatedAtUtc)@(f.Kind == FeedbackKind.PrivateNote ? " · private" : "")</span><div style="white-space:pre-line">@f.Text</div></li>
+                        }
+                    </ul>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><i class="bi bi-clipboard-check"></i> Appraisals and plans</div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var a in appraisals)
+                    {
+                        <a class="list-group-item list-group-item-action d-flex justify-content-between" asp-action="Appraisal" asp-route-id="@a.Id"><span>@a.AppraisalCycle!.Name</span><span>@if (a.Stage >= AppraisalStage.Released) { @PerfUi.Rating(a.FinalRating, scale) } else { <span class="badge @PerfUi.StageBadge(a.Stage)">@PerfUi.StageLabel(a.Stage)</span> }</span></a>
+                    }
+                    @foreach (var p in plans)
+                    {
+                        <a class="list-group-item list-group-item-action d-flex justify-content-between small" asp-action="Plan" asp-route-id="@p.Id"><span><i class="bi bi-life-preserver me-1"></i>Improvement plan @Ui.Date(p.StartDate) – @Ui.Date(p.EndDate)</span><span class="badge @PerfUi.PlanBadge(p.Status)">@p.Status.Humanize()</span></a>
+                    }
+                    @if (appraisals.Count + plans.Count == 0) { <li class="list-group-item text-muted small">None yet.</li> }
+                </ul>
+            </div>
+        }
+    </div>
+</div>

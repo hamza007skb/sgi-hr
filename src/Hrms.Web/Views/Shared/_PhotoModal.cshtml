@@ -1,0 +1,54 @@
+@model PhotoModalModel
+@* The "Change photo" dialog: HR on an employee's page, and the employee on their own dashboard. *@
+<div class="modal fade" id="photoModal" tabindex="-1" aria-labelledby="photoModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <form action="@Model.Url" method="post" enctype="multipart/form-data" class="modal-content" data-photo-form>
+            @Html.AntiForgeryToken()
+            <div class="modal-header"><h5 class="modal-title" id="photoModalTitle">@Model.Title</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body">
+                <div class="text-center mb-3"><img data-photo-preview class="avatar avatar-xl d-none" alt="Preview of the new photo" /></div>
+                <input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control" aria-label="Photo" required />
+                <div class="form-text">JPG, PNG or WEBP. A head-and-shoulders photo, square if you can.</div>
+            </div>
+            <div class="modal-footer">
+                @if (Model.HasPhoto)
+                {
+                    <button name="remove" value="true" formnovalidate class="btn btn-light border text-danger me-auto" data-confirm="Remove the photo? The initials are shown instead."><i class="bi bi-trash me-1"></i>Remove photo</button>
+                }
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-primary" data-photo-upload><i class="bi bi-upload me-1"></i>Upload</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+    // Shows the chosen picture, and shrinks a big one (a phone photo is often 4–8 MB) to 800 px
+    // before it's sent: avatars are small, and every list that shows them loads faster.
+    (() => {
+        const form = document.querySelector("[data-photo-form]");
+        const input = form.querySelector("input[name=photo]");
+        const preview = form.querySelector("[data-photo-preview]");
+        const max = 800;
+        input.addEventListener("change", async () => {
+            const file = input.files[0];
+            if (!file) { preview.classList.add("d-none"); return; }
+            preview.src = URL.createObjectURL(file);
+            preview.classList.remove("d-none");
+            if (!window.createImageBitmap || !window.DataTransfer) return;
+            try {
+                const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+                const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+                if (scale === 1 && file.size < 1024 * 1024) return;
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.round(bmp.width * scale);
+                canvas.height = Math.round(bmp.height * scale);
+                canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.88));
+                if (!blob || blob.size >= file.size) return;
+                const dt = new DataTransfer();
+                dt.items.add(new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }));
+                input.files = dt.files;
+            } catch { /* the original goes up as chosen */ }
+        });
+    })();
+</script>

@@ -1,0 +1,68 @@
+@model JobOffer
+@{
+    var company = (Company)ViewBag.Company;
+    var c = Model.JobApplication!.Candidate!;
+    var job = Model.JobApplication.JobOpening!;
+    ViewData["Title"] = $"Offer letter · {c.FullName}";
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"]</title>
+    <partial name="_Favicons" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        body { background: #f1f5f9; color: #1e293b; }
+        .letter { max-width: 800px; margin: 32px auto; background: #fff; padding: 56px 64px; box-shadow: 0 4px 24px rgba(15, 23, 42, .08); line-height: 1.65; }
+        .letter h1 { font-size: 1.4rem; }
+        .terms td { padding: 4px 12px 4px 0; vertical-align: top; }
+        .terms td:first-child { color: #64748b; white-space: nowrap; }
+        @@media print { body { background: #fff; } .letter { box-shadow: none; margin: 0; padding: 0; } .no-print { display: none; } }
+    </style>
+</head>
+<body>
+<div class="no-print text-center mt-3">
+    <button class="btn btn-primary" onclick="window.print()">Print / save as PDF</button>
+    @if (Model.Status == OfferStatus.Draft) { <span class="badge text-bg-warning ms-2">Draft: not yet sent</span> }
+</div>
+<div class="letter">
+    <div class="d-flex justify-content-between align-items-start mb-5">
+        <div>
+            @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" style="max-height:60px" class="mb-2" /> }
+            <div class="fw-bold">@(company.LegalName ?? company.Name)</div>
+            <div class="small text-muted">@company.Address</div>
+        </div>
+        <div class="text-end small text-muted">@DateTime.Today.ToString("d MMMM yyyy")<br />Ref: @job.Reference/@Model.Id</div>
+    </div>
+
+    <p>@c.FullName<br />@(c.City ?? "")</p>
+    <h1 class="my-4">Offer of employment: @(Model.Designation?.Title ?? job.Title)</h1>
+    <p>Dear @c.FirstName,</p>
+    <p>Following our recent conversations, we are delighted to offer you the position of <strong>@(Model.Designation?.Title ?? job.Title)</strong>
+        @(Model.Department is null ? "" : $"in our {Model.Department.Name} department ")at @(company.LegalName ?? company.Name), on the terms below.</p>
+
+    <table class="terms my-4">
+        <tr><td>Position</td><td>@(Model.Designation?.Title ?? job.Title)</td></tr>
+        @if (Model.Department is not null) { <tr><td>Department</td><td>@Model.Department.Name</td></tr> }
+        @if (Model.Branch is not null) { <tr><td>Location</td><td>@Model.Branch.Name@(Model.Branch.City is null ? "" : $", {Model.Branch.City}")</td></tr> }
+        <tr><td>Employment</td><td>@Model.EmploymentType.Humanize()</td></tr>
+        <tr><td>Joining date</td><td>@Model.JoiningDate.ToString("dddd, d MMMM yyyy")</td></tr>
+        <tr><td>Monthly gross salary</td><td><strong>@company.CurrencyCode @Ui.Money(Model.GrossSalary)</strong></td></tr>
+        @if (Model.ProbationMonths > 0) { <tr><td>Probation</td><td>@Model.ProbationMonths months</td></tr> }
+    </table>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Terms)) { <p style="white-space:pre-line">@Model.Terms</p> }
+    <p>This offer is subject to satisfactory verification of your documents and references@(Model.ExpiresOn is { } e ? $", and remains open until {e:d MMMM yyyy}" : "").
+        Please confirm your acceptance by signing and returning a copy of this letter.</p>
+    <p>We look forward to welcoming you to the team.</p>
+
+    <div class="row mt-5 pt-4">
+        <div class="col-6"><div style="border-top:1px solid #cbd5e1" class="pt-2 small">For @(company.LegalName ?? company.Name)</div></div>
+        <div class="col-6"><div style="border-top:1px solid #cbd5e1" class="pt-2 small">Accepted by @c.FullName &nbsp;·&nbsp; Date</div></div>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,44 @@
+@model Hrms.Web.Controllers.ShiftsController.Form
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add shift" : Model.Name;
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" method="post" style="max-width:900px">
+    <input type="hidden" asp-for="Id" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="card form-section">
+        <div class="card-header"><i class="bi bi-clock"></i> @(Model.Id == 0 ? "New shift" : "Edit shift")</div>
+        <div class="card-body row g-3">
+            <div class="col-md-6"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+            <div class="col-md-3"><label asp-for="StartTime" class="form-label req"></label><input asp-for="StartTime" type="time" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="EndTime" class="form-label req"></label><input asp-for="EndTime" type="time" class="form-control" /><div class="form-text">Earlier than the start means a night shift.</div></div>
+            <div class="col-md-3"><label asp-for="BreakMinutes" class="form-label"></label><input asp-for="BreakMinutes" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="LateGraceMinutes" class="form-label"></label><input asp-for="LateGraceMinutes" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="EarlyLeaveGraceMinutes" class="form-label"></label><input asp-for="EarlyLeaveGraceMinutes" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="OvertimeThresholdMinutes" class="form-label"></label><input asp-for="OvertimeThresholdMinutes" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="FullDayHours" class="form-label"></label><input asp-for="FullDayHours" class="form-control" step="0.25" /></div>
+            <div class="col-md-3"><label asp-for="HalfDayHours" class="form-label"></label><input asp-for="HalfDayHours" class="form-control" step="0.25" /><span asp-validation-for="HalfDayHours" class="field-validation-error"></span></div>
+            <div class="col-12">
+                <label class="form-label">Weekly off days</label>
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var d in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                    {
+                        <input type="checkbox" class="btn-check" name="WeeklyOff" value="@d" id="off-@d" checked="@Model.WeeklyOff.Contains(d)" autocomplete="off" />
+                        <label class="btn btn-sm btn-outline-primary" for="off-@d">@d</label>
+                    }
+                </div>
+                <span asp-validation-for="WeeklyOff" class="field-validation-error"></span>
+            </div>
+            <div class="col-12 d-flex flex-wrap gap-4">
+                <div class="form-check form-switch"><input asp-for="IsDefault" class="form-check-input" role="switch" /><label asp-for="IsDefault" class="form-check-label"></label><span asp-validation-for="IsDefault" class="field-validation-error d-block"></span></div>
+                <div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label"></label><span asp-validation-for="IsActive" class="field-validation-error d-block"></span></div>
+            </div>
+        </div>
+    </div>
+    <div class="card form-section"><div class="card-body small text-muted">
+        <i class="bi bi-info-circle text-primary me-1"></i> How a day is judged: time from first to last punch, minus the break when the day is long enough to include one.
+        At least the full-day hours is <strong>present</strong>, at least the half-day hours is a <strong>half day</strong>, less is <strong>absent</strong>.
+        Arriving after the grace period is <strong>late</strong>, counted from the shift start. Extra time beyond the overtime threshold is <strong>overtime</strong>.
+    </div></div>
+    <div class="d-flex gap-2"><button class="btn btn-primary">Save shift</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

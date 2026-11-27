@@ -1,0 +1,39 @@
+@{
+    ViewData["Title"] = "Import punches";
+    var problems = ViewBag.Problems as List<string>;
+    int problemCount = ViewBag.ProblemCount ?? 0;
+}
+<partial name="_Tabs" />
+<div class="row g-3">
+    <div class="col-lg-6">
+        <form asp-action="Import" method="post" enctype="multipart/form-data" class="card">
+            <div class="card-header"><i class="bi bi-upload"></i> Import a punch file</div>
+            <div class="card-body">
+                <p class="small text-muted">For terminals that can't push to the server: export the attendance log from the device or its software, then upload it here.</p>
+                <input type="file" name="file" accept=".csv,.txt,.dat,.xlsx" class="form-control mb-3" required />
+                <button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Import</button>
+            </div>
+        </form>
+        @if (problems is { Count: > 0 })
+        {
+            <div class="card mt-3">
+                <div class="card-header text-danger"><i class="bi bi-exclamation-triangle"></i> @problemCount row(s) skipped</div>
+                <div class="card-body small"><ul class="mb-0">@foreach (var p in problems) { <li>@p</li> }</ul>@if (problemCount > problems.Count) { <div class="text-muted mt-2">…and @(problemCount - problems.Count) more.</div> }</div>
+            </div>
+        }
+    </div>
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-filetype-csv"></i> File format</div>
+            <div class="card-body small">
+                <p>One punch per row: <strong>biometric ID</strong> in the first column, <strong>date and time</strong> in the second. Anything after that is ignored. A header row is fine.</p>
+<pre class="bg-light border rounded p-2 mb-2">BiometricId,DateTime
+1001,2026-10-12 08:57:12
+1001,2026-10-12 18:04:40
+1002,12/10/2026 09:21</pre>
+                <p class="mb-0 text-muted">Accepted dates: <code>yyyy-MM-dd HH:mm[:ss]</code> or <code>dd/MM/yyyy HH:mm[:ss]</code>, in company local time. Importing the same file twice does no harm; repeats are skipped.</p>
+                <p class="mb-0 mt-2 text-muted">A ZKTeco terminal's USB export works as it is: upload its <code>1_attlog.dat</code> file.</p>
+            </div>
+        </div>
+    </div>
+</div>

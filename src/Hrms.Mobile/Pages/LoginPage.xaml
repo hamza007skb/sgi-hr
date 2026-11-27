@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.LoginPage"
+               x:Name="page"
+               BackgroundColor="{StaticResource Tertiary}">
+    <Grid>
+        <ScrollView>
+            <Grid RowDefinitions="Auto,*" Padding="24,48,24,24">
+                <VerticalStackLayout Spacing="6" Margin="0,0,0,28">
+                    <!-- The logo has a transparent background and navy lettering, so it sits on white. -->
+                    <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18" Padding="20,14" HorizontalOptions="Fill">
+                        <Image Source="sgi_logo.png" HeightRequest="96" Aspect="AspectFit" SemanticProperties.Description="Security General Insurance Company Ltd." />
+                    </Border>
+                    <Label Text="Welcome back" FontSize="28" FontAttributes="Bold" TextColor="White" Margin="0,20,0,0" />
+                    <Label Text="Sign in to check in, apply for leave and see your payslips." TextColor="#C7D2FE" FontSize="15" />
+                </VerticalStackLayout>
+
+                <Border Grid.Row="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 20" Padding="20" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="14">
+                        <Label Text="Email" FontAttributes="Bold" TextColor="#334155" />
+                        <Entry x:Name="Email" Keyboard="Email" Placeholder="you@company.com" ReturnType="Next" AutomationId="email" />
+                        <Label Text="Password" FontAttributes="Bold" TextColor="#334155" />
+                        <Entry x:Name="Password" IsPassword="True" Placeholder="Password" ReturnType="Go" Completed="OnSignIn" AutomationId="password" />
+                        <VerticalStackLayout x:Name="CodePanel" Spacing="6" IsVisible="False">
+                            <Label Text="Code from your authenticator app" FontAttributes="Bold" TextColor="#334155" />
+                            <Entry x:Name="Code" Keyboard="Numeric" Placeholder="6-digit code" MaxLength="20" ReturnType="Go" Completed="OnSignIn" AutomationId="code" />
+                            <Label Text="Lost your phone? Enter one of your recovery codes instead." FontSize="12" TextColor="#64748B" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout x:Name="ChangePanel" Spacing="6" IsVisible="False">
+                            <Label Text="Choose your own password" FontAttributes="Bold" FontSize="16" TextColor="#0F172A" Margin="0,6,0,0" />
+                            <Label Text="The password you were sent is temporary. Choose a new one: at least 8 characters, with an upper-case letter, a lower-case letter and a digit." FontSize="12" TextColor="#64748B" />
+                            <Entry x:Name="NewPassword" IsPassword="True" Placeholder="New password" ReturnType="Next" AutomationId="newpassword" />
+                            <Entry x:Name="ConfirmPassword" IsPassword="True" Placeholder="New password again" ReturnType="Go" Completed="OnSignIn" AutomationId="confirmpassword" />
+                        </VerticalStackLayout>
+                        <Label x:Name="ErrorLabel" TextColor="#B91C1C" IsVisible="False" />
+                        <Button x:Name="SignInButton" Text="Sign in" Clicked="OnSignIn" HeightRequest="50" CornerRadius="12" FontAttributes="Bold" AutomationId="signin" />
+                        <ProgressBar x:Name="SignInBar" ProgressColor="#4E8B37" IsVisible="{Binding Loading, Source={x:Reference page}}" />
+                        <Label Text="Server" FontSize="12" TextColor="#64748B" Margin="0,8,0,0" />
+                        <Entry x:Name="Server" Keyboard="Url" FontSize="13" TextColor="#475569" AutomationId="server" />
+                        <Label Text="Forgot your password?" FontSize="14" TextColor="{StaticResource Primary}" FontAttributes="Bold" Padding="0,6" AutomationId="forgot">
+                            <Label.GestureRecognizers><TapGestureRecognizer Tapped="OnForgotPassword" /></Label.GestureRecognizers>
+                        </Label>
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
+        </ScrollView>
+
+        <!-- Loading screen while the app restores a saved sign-in; most starts go straight on to Today. -->
+        <Grid x:Name="Startup" BackgroundColor="White" IsVisible="True">
+            <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="28" Padding="40,0">
+                <Image Source="sgi_logo.png" WidthRequest="260" Aspect="AspectFit" SemanticProperties.Description="Security General Insurance Company Ltd." />
+                <ProgressBar x:Name="StartupBar" ProgressColor="#4E8B37" WidthRequest="200" HorizontalOptions="Center" />
+                <Label x:Name="StartupText" Text="Getting things ready…" TextColor="#64748B" FontSize="14" HorizontalOptions="Center" />
+            </VerticalStackLayout>
+        </Grid>
+    </Grid>
+</pages:AppPage>

@@ -1,0 +1,45 @@
+@{
+    ViewData["Title"] = "Give feedback";
+    var given = (List<PerformanceFeedback>)ViewBag.Given;
+    bool canNote = ViewBag.CanNote;
+}
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> My performance</a>
+<div class="row g-3">
+    <div class="col-lg-7">
+        <form asp-action="Feedback" method="post" class="card">
+            <div class="card-header"><i class="bi bi-chat-heart"></i> Give feedback</div>
+            <div class="card-body row g-3">
+                <div class="col-12"><label class="form-label req">To</label>
+                    <select name="employeeId" asp-items="ViewBag.People" class="form-select" required onchange="location.href='?employeeId=' + this.value"><option value="">Choose a colleague</option></select></div>
+                <div class="col-12">
+                    <div class="btn-group" role="group">
+                        <input type="radio" class="btn-check" name="kind" id="kPraise" value="@((int)FeedbackKind.Praise)" checked />
+                        <label class="btn btn-outline-primary btn-sm" for="kPraise"><i class="bi bi-trophy me-1"></i>Praise</label>
+                        <input type="radio" class="btn-check" name="kind" id="kSuggestion" value="@((int)FeedbackKind.Suggestion)" />
+                        <label class="btn btn-outline-primary btn-sm" for="kSuggestion"><i class="bi bi-lightbulb me-1"></i>Suggestion</label>
+                        @if (canNote)
+                        {
+                            <input type="radio" class="btn-check" name="kind" id="kNote" value="@((int)FeedbackKind.PrivateNote)" />
+                            <label class="btn btn-outline-primary btn-sm" for="kNote"><i class="bi bi-lock me-1"></i>Private note</label>
+                        }
+                    </div>
+                </div>
+                <div class="col-12"><textarea name="text" class="form-control" rows="5" maxlength="2000" required placeholder="Be specific: what they did, and the difference it made."></textarea>
+                    <div class="form-text">Praise and suggestions are shared with the person and their reviewer. @(canNote ? "Private notes are seen only by you and HR." : "")</div></div>
+            </div>
+            <div class="card-body border-top"><button class="btn btn-primary"><i class="bi bi-send me-1"></i>Send</button></div>
+        </form>
+    </div>
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-clock-history"></i> Feedback I've given</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var f in given)
+                {
+                    <li class="list-group-item small"><i class="bi @PerfUi.FeedbackIcon(f.Kind) me-1"></i><strong>@f.Employee?.FullName</strong> <span class="text-muted">· @Ui.Date(f.CreatedAtUtc)</span><div style="white-space:pre-line">@f.Text</div></li>
+                }
+                @if (given.Count == 0) { <li class="list-group-item text-muted small">None yet.</li> }
+            </ul>
+        </div>
+    </div>
+</div>

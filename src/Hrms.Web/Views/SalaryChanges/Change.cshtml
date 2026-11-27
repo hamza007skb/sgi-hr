@@ -1,0 +1,207 @@
+@model SalaryChangePage
+@using Hrms.Web.Services.Payroll
+@using System.Globalization
+@{
+    var e = Model.Employee;
+    ViewData["Title"] = $"{e.FullName} · salary change";
+    var manage = Access.Can(Permissions.SalariesManage);
+    var input = Model.Input;
+    var payTypes = new[] { EmployeeChangeType.Increment, EmployeeChangeType.Decrement, EmployeeChangeType.Revision };
+    var type = input?.Type ?? (Model.CanChangePay ? EmployeeChangeType.Increment : EmployeeChangeType.Promotion);
+    var date = input?.EffectiveDate ?? DateOnly.FromDateTime(DateTime.Today);
+    var gross = Model.CanChangePay ? Model.Salary!.GrossSalary : (decimal?)null;
+    string Num(decimal? v) => v?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div class="person">@Html.Avatar(e)<div><h1 class="h4 m-0">@e.FullName</h1><p class="m-0">@e.EmployeeCode · @(e.Designation?.Title ?? "no designation") · @(e.Branch?.Name ?? "no branch") · @(e.Department?.Name ?? "no department")</p></div></div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-light border" asp-controller="Employees" asp-action="Details" asp-route-id="@e.Id"><i class="bi bi-person me-1"></i>Profile</a>
+        <a class="btn btn-light border" asp-action="Index"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    </div>
+</div>
+@if (Model.Pending is { } pending)
+{
+    <div class="alert alert-info"><i class="bi bi-hourglass-split me-1"></i><strong>@pending.Title</strong> takes effect on @Ui.Date(pending.EffectiveDate): @EmployeeChangeService.Describe(pending, salary: false). The employee record changes on that day.</div>
+}
+@if (!e.IsCurrent)
+{
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-1"></i>@e.FirstName has left the company, so no new changes can be recorded.</div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-7">
+        <form asp-action="Change" asp-route-id="@e.Id" method="post" class="card" id="changeForm" data-gross="@Num(gross)" data-currency="@Model.Currency">
+            <div class="card-header"><i class="bi bi-arrow-left-right"></i> Add salary change</div>
+            <fieldset class="card-body row g-3" disabled="@(!manage || !e.IsCurrent)">
+                <div class="col-md-6"><label class="form-label req" for="employeePicker">Employee</label>
+                    <select id="employeePicker" class="form-select" data-searchable="Type a name or code…" data-url="@Url.Action("Change", new { id = 0 })">
+                        @foreach (var x in Model.Employees) { <option value="@x.Id" selected="@(x.Id == e.Id)">@x.FullName (@x.EmployeeCode)</option> }
+                    </select></div>
+                <div class="col-md-6"><label class="form-label req" for="title">Title</label><input id="title" name="title" class="form-control" maxlength="150" required value="@input?.Title" placeholder="e.g. Annual increment 2026" /></div>
+                <div class="col-md-6"><label class="form-label req" for="effectiveDate">Date</label><input id="effectiveDate" name="effectiveDate" type="date" class="form-control" required value="@date.ToString("yyyy-MM-dd")" />
+                    <div class="form-text">The day it takes effect. Payroll pays a new salary from this date; a move happens on it.</div></div>
+                <div class="col-md-6"><label class="form-label req" for="type">Change type</label>
+                    <select id="type" name="type" class="form-select">
+                        @foreach (var t in Enum.GetValues<EmployeeChangeType>())
+                        {
+                            var off = payTypes.Contains(t) && !Model.CanChangePay;
+                            <option value="@t" selected="@(t == type)" disabled="@off" data-label="@EmployeeChangeService.Label(t)">@EmployeeChangeService.Label(t)@(off ? " (not available)" : "")</option>
+                        }
+                    </select>
+                    @if (!Model.CanChangePay)
+                    {
+                        <div class="form-text text-warning-emphasis">@(Model.Salary is null ? $"{e.FirstName} has no salary yet; set it on Payroll → Salaries." : $"{e.FirstName} is paid on a pay scale; change the grade and stage on Payroll → Salaries.")</div>
+                    }</div>
+
+                <div class="col-md-6" data-for="Increment Decrement Promotion Demotion" hidden>
+                    <label class="form-label" for="amount" data-role="amount-label">Incremented amount</label>
+                    <input id="amount" name="amount" type="number" min="0" step="any" class="form-control" value="@Num(input?.Amount)" disabled="@(!Model.CanChangePay)" />
+                    <div class="form-text" data-role="amount-hint"></div></div>
+                <div class="col-md-6" data-for="Revision" hidden>
+                    <label class="form-label req" for="newGross">New monthly gross (@Model.Currency)</label>
+                    <input id="newGross" name="newGross" type="number" min="1" step="any" class="form-control" value="@Num(input?.NewGross)" /></div>
+                <div class="col-md-6" data-for="Promotion Demotion DesignationChange" hidden>
+                    <label class="form-label req" for="designationId">New designation</label>
+                    <select id="designationId" name="designationId" class="form-select" data-searchable="Search designations…">
+                        <option value="">— Choose —</option>
+                        @foreach (var d in Model.Designations) { <option value="@d.Id" selected="@(d.Id == input?.DesignationId)">@d.Title</option> }
+                    </select>
+                    <div class="form-text">Now: @(e.Designation?.Title ?? "none")</div></div>
+                <div class="col-md-6" data-for="Transfer" hidden>
+                    <label class="form-label" for="branchId">Branch</label>
+                    <select id="branchId" name="branchId" class="form-select" data-searchable="Search branches…">
+                        <option value="">— Choose —</option>
+                        @foreach (var b in Model.Branches) { <option value="@b.Id" selected="@(b.Id == (input is null ? e.BranchId : input.BranchId))">@b.Name</option> }
+                    </select>
+                    <div class="form-text">Now: @(e.Branch?.Name ?? "none")</div></div>
+                <div class="col-md-6" data-for="Transfer" hidden>
+                    <label class="form-label" for="departmentId">Department</label>
+                    <select id="departmentId" name="departmentId" class="form-select" data-searchable="Search departments…">
+                        <option value="">— Choose —</option>
+                        @foreach (var d in Model.Departments) { <option value="@d.Id" selected="@(d.Id == (input is null ? e.DepartmentId : input.DepartmentId))">@d.Name</option> }
+                    </select>
+                    <div class="form-text">Now: @(e.Department?.Name ?? "none"). Change the branch, the department, or both.</div></div>
+
+                <div class="col-12"><label class="form-label req" for="description">Description</label>
+                    <textarea id="description" name="description" class="form-control" rows="5" maxlength="1000" required placeholder="Why, and anything agreed with it">@input?.Description</textarea></div>
+                <div class="col-12"><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Submit</button></div>
+            </fieldset>
+        </form>
+    </div>
+
+    <div class="col-xl-5">
+        <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-cash-stack"></i> Current / updated salary</div>
+            <div class="table-responsive">
+                <table class="table mb-0 align-middle">
+                    <thead><tr><th class="text-end">Current salary</th><th class="text-end">Difference</th><th class="text-end">New salary</th></tr></thead>
+                    <tbody><tr>
+                        <td class="text-end fw-semibold">@(Model.Salary is null ? "Not set" : Ui.Money(Model.Salary.GrossSalary))</td>
+                        <td class="text-end" id="difference">—</td>
+                        <td class="text-end fw-semibold" id="newSalary">—</td>
+                    </tr></tbody>
+                </table>
+            </div>
+            @if (Model.Salary is { } s)
+            {
+                <div class="card-body py-2 small text-muted">@(s.Basis == SalarySystem.PayScale ? SalaryService.Describe(s) : $"Monthly gross, {Model.Currency}") · @(s.EffectiveFrom > DateOnly.FromDateTime(DateTime.Today) ? "from" : "since") @Ui.Date(s.EffectiveFrom)</div>
+            }
+        </div>
+        <div class="card">
+            <div class="card-header"><i class="bi bi-clock-history"></i> Salary changes history (recent 10)</div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead><tr><th>Date</th><th>Change</th><th class="text-end">Increment</th><th class="text-end">Decrement</th><th class="text-end">Gross</th>@if (manage) { <th></th> }</tr></thead>
+                    <tbody>
+                    @foreach (var h in Model.History)
+                    {
+                        <tr>
+                            <td class="text-nowrap small">@Ui.Date(h.Date)</td>
+                            <td class="small"><div class="fw-semibold">@h.Kind</div>
+                                @if (!string.IsNullOrWhiteSpace(h.Title) && h.Title != h.Kind) { <div class="text-muted" title="@h.Change?.Description">@h.Title</div> }
+                                @if (h.Moves is not null) { <div class="text-muted">@h.Moves</div> }
+                                @if (h.Change?.IsPending == true) { <span class="badge text-bg-info">Waiting for its date</span> }</td>
+                            <td class="text-end small text-nowrap">@if (h.Increment is { } up) { <span class="text-success">@Ui.Money(up)</span> <span class="text-muted">(@h.Percent?.ToString("0.##")%)</span> } else { <span>0</span> }</td>
+                            <td class="text-end small text-nowrap">@if (h.Decrement is { } down) { <span class="text-danger">@Ui.Money(down)</span> <span class="text-muted">(@h.Percent?.ToString("0.##")%)</span> } else { <span>0</span> }</td>
+                            <td class="text-end small fw-semibold">@(h.Gross is null ? "—" : Ui.Money(h.Gross))</td>
+                            @if (manage)
+                            {
+                                <td class="text-end">@if (h.CanUndo && h.Change is { } c)
+                                    {
+                                        <form asp-action="Undo" asp-route-id="@c.Id" method="post" class="d-inline" data-confirm="Undo “@c.Title”?@(c.NewGross is not null ? " The salary revision it added is removed." : "")@(c.AppliedOn is not null ? " The old designation, branch or department comes back." : "")">
+                                            <button class="btn btn-sm btn-link text-danger p-0" title="Undo this change"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                        </form>
+                                    }</td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (Model.History.Count == 0) { <div class="empty"><i class="bi bi-clock-history"></i>No salary or changes recorded yet.</div> }
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const form = document.getElementById('changeForm');
+    const picker = document.getElementById('employeePicker');
+    // Choosing someone else opens their page.
+    picker.addEventListener('change', () => { if (picker.value) location.href = picker.dataset.url.replace(/\/0$/, '/' + picker.value); });
+
+    const type = form.querySelector('#type'), title = form.querySelector('#title');
+    const amount = form.querySelector('#amount'), newGross = form.querySelector('#newGross');
+    const amountLabel = form.querySelector('[data-role=amount-label]'), amountHint = form.querySelector('[data-role=amount-hint]');
+    const current = parseFloat(form.dataset.gross);
+    const money = n => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const labels = {
+        Increment: ['Incremented amount', true], Decrement: ['Decremented amount', true],
+        Promotion: ['Increment with the promotion', false], Demotion: ['Decrement with the demotion', false]
+    };
+    let autoTitle = title.value === '' ? '' : null;
+
+    function sections() {
+        const t = type.value;
+        form.querySelectorAll('[data-for]').forEach(el => {
+            const on = el.dataset.for.split(' ').includes(t);
+            el.hidden = !on;
+            el.querySelectorAll('select.searchable-source, input:not(.form-select)').forEach(i => { if (i.id !== 'amount' || !isNaN(current)) i.disabled = !on; });
+        });
+        const [label, required] = labels[t] ?? ['', false];
+        amountLabel.textContent = label + (required ? '' : ' (optional)');
+        amountLabel.classList.toggle('req', required);
+        amount.required = required && !amount.disabled;
+        newGross.required = t === 'Revision';
+        amountHint.textContent = isNaN(current) ? 'The salary can only be changed on Payroll → Salaries.' : required ? '' : 'Leave blank if the salary stays the same.';
+        // Fill the title from the type until someone types their own.
+        if (autoTitle !== null && (title.value === '' || title.value === autoTitle)) title.value = autoTitle = type.selectedOptions[0].dataset.label;
+        update();
+    }
+
+    function update() {
+        const t = type.value, diff = document.getElementById('difference'), next = document.getElementById('newSalary');
+        let value = null;
+        const a = parseFloat(amount.value);
+        if (!isNaN(current)) {
+            if (t === 'Revision' && parseFloat(newGross.value) > 0) value = parseFloat(newGross.value);
+            else if ((t === 'Increment' || t === 'Promotion') && a > 0) value = current + a;
+            else if ((t === 'Decrement' || t === 'Demotion') && a > 0) value = current - a;
+        }
+        if (value === null || value === current) { diff.textContent = next.textContent = '—'; diff.className = 'text-end'; return; }
+        const d = value - current;
+        diff.textContent = (d > 0 ? '+' : '−') + money(Math.abs(d)) + (current > 0 ? ` (${(d / current * 100).toFixed(2)}%)` : '');
+        diff.className = 'text-end ' + (d > 0 ? 'text-success' : 'text-danger');
+        next.textContent = money(value);
+    }
+
+    type.addEventListener('change', sections);
+    title.addEventListener('input', () => { if (title.value !== autoTitle) autoTitle = null; });
+    amount.addEventListener('input', update);
+    newGross.addEventListener('input', update);
+    sections();
+})();
+</script>
+}

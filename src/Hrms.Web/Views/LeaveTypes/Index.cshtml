@@ -1,0 +1,38 @@
+@model List<LeaveType>
+@{
+    ViewData["Title"] = "Leave types";
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>Leave types</h1><p>Entitlements follow the calendar year. Balances are entitlement + adjustments − approved − pending.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add leave type</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Leave type</th><th>Code</th><th class="text-end">Days / year</th><th>Accrual</th><th>Paid</th><th>Carry forward</th><th>Rules</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var t in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = t.Id })">
+                    <td><span class="leave-chip" style="background:@t.Color"></span><span class="person-name">@t.Name</span> @if (!t.IsActive) { <span class="badge text-bg-secondary ms-1">Inactive</span> }</td>
+                    <td><code>@t.Code</code></td>
+                    <td class="text-end">@(t.Accrual == LeaveAccrual.None ? "—" : t.AnnualDays.ToString("0.#"))</td>
+                    <td>@t.Accrual.Humanize()</td>
+                    <td>@(t.IsPaid ? "Paid" : "Unpaid")</td>
+                    <td>@(t.MaxCarryForwardDays > 0 ? $"Up to {t.MaxCarryForwardDays:0.#}" : "—")</td>
+                    <td class="small">
+                        @if (t.IsOptional) { <span class="chip">Optional</span> }
+                        @if (t.AllowHalfDay) { <span class="chip">Half days</span> }
+                        @if (t.AllowNegativeBalance) { <span class="chip">Can go negative</span> }
+                        @if (t.CountsNonWorkingDays) { <span class="chip">Counts offs</span> }
+                        @if (t.MinServiceMonths > 0) { <span class="chip">After @t.MinServiceMonths mo</span> }
+                        @if (t.OnlyForGender is { } g) { <span class="chip">@g only</span> }
+                    </td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@t.Id" method="post" data-confirm="Delete '@t.Name'?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

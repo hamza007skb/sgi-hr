@@ -1,0 +1,77 @@
+@model EmployeeGoal
+@{
+    var g = Model;
+    var canCheckIn = ViewData["CanCheckIn"] as bool? ?? false;
+    var canEdit = ViewData["CanEdit"] as bool? ?? false;
+    var canRemove = ViewData["CanRemove"] as bool? ?? false;
+    var progress = Hrms.Web.Services.Performance.PerformanceService.ProgressOf(g);
+    var achievement = g.Measure == GoalMeasure.Target ? Hrms.Core.Performance.AppraisalScoring.Achievement(g.Direction, g.Target, g.Actual) : null;
+    var open = g.Status is GoalStatus.Active;
+}
+<div class="goal-card @(g.Status == GoalStatus.Completed ? "goal-done" : "")">
+    <div class="d-flex justify-content-between gap-2">
+        <div class="min-w-0">
+            <div class="fw-semibold">@g.Title</div>
+            <div class="d-flex flex-wrap gap-1 mt-1">
+                <span class="badge @PerfUi.GoalStatusBadge(g.Status)">@g.Status.Humanize()</span>
+                @if (g.Status == GoalStatus.Active) { <span class="badge @PerfUi.HealthBadge(g.Health)">@g.Health.Humanize()</span> }
+                <span class="chip">@g.Weight.ToString("0.##")% weight</span>
+                <span class="chip">@g.Perspective.Humanize()</span>
+                @if (g.Kpi is not null) { <span class="chip"><i class="bi bi-speedometer2"></i>@g.Kpi.Name</span> }
+                @if (g.OrgGoal is not null) { <span class="chip" title="Supports"><i class="bi bi-arrow-90deg-up"></i>@g.OrgGoal.Title</span> }
+                @if (g.AppraisalCycle is not null) { <span class="chip"><i class="bi bi-arrow-repeat"></i>@g.AppraisalCycle.Name</span> }
+            </div>
+        </div>
+        <div class="text-nowrap">
+            @if (canEdit) { <a class="btn btn-sm btn-light" asp-action="EditGoal" asp-route-id="@g.Id" title="Edit"><i class="bi bi-pencil"></i></a> }
+            @if (canRemove)
+            {
+                <form asp-action="DeleteGoal" asp-route-id="@g.Id" method="post" class="d-inline" data-confirm="@(g.Status == GoalStatus.Proposed ? "Remove this proposed goal?" : "Cancel this goal? It will no longer count.")"><button class="btn btn-sm btn-light text-danger" title="@(g.Status == GoalStatus.Proposed ? "Remove" : "Cancel goal")"><i class="bi bi-x-lg"></i></button></form>
+            }
+        </div>
+    </div>
+    @if (g.Description is not null) { <div class="small text-muted mt-2">@g.Description</div> }
+    <div class="row g-2 align-items-center mt-1">
+        <div class="col-md-5 small">
+            @if (g.Measure == GoalMeasure.Target)
+            {
+                <span>Target <strong>@PerfUi.Value(g.Target, g.Unit)</strong> (@(g.Direction == KpiDirection.HigherIsBetter ? "higher" : "lower") is better)</span>
+                <span class="d-block">Actual <strong>@PerfUi.Value(g.Actual, g.Unit)</strong>@if (achievement is { } ach) { <span class="text-muted"> · @ach.ToString("0.#")% achieved</span> }</span>
+            }
+            else { <span>Milestones · <strong>@g.Progress%</strong> done</span> }
+        </div>
+        <div class="col-md-4"><div class="bar-track" style="height:10px"><div class="bar-fill" style="width:@progress%"></div></div></div>
+        <div class="col-md-3 small text-md-end text-muted">Due @Ui.Date(g.DueDate)</div>
+    </div>
+    @if (canCheckIn && open)
+    {
+        <details class="mt-2">
+            <summary class="small text-primary">Update progress</summary>
+            <form asp-action="CheckIn" asp-route-id="@g.Id" method="post" class="row g-2 mt-1 align-items-end">
+                @if (g.Measure == GoalMeasure.Target)
+                {
+                    <div class="col-sm-3"><label class="form-label small">Actual so far</label><input name="actual" type="number" step="any" value="@g.Actual?.ToString("0.##")" class="form-control form-control-sm" required /></div>
+                }
+                else
+                {
+                    <div class="col-sm-3"><label class="form-label small">Progress %</label><input name="progress" type="number" min="0" max="100" value="@g.Progress" class="form-control form-control-sm" required /></div>
+                }
+                <div class="col-sm-3"><label class="form-label small">Status</label><select name="health" class="form-select form-select-sm" asp-items="Ui.EnumOptions<GoalHealth>(g.Health)"></select></div>
+                <div class="col-sm-4"><label class="form-label small">Comment</label><input name="comment" class="form-control form-control-sm" maxlength="1000" placeholder="What changed?" /></div>
+                <div class="col-sm-2"><button class="btn btn-sm btn-primary w-100">Save</button></div>
+            </form>
+        </details>
+    }
+    @if (g.CheckIns.Count > 0)
+    {
+        <details class="mt-1">
+            <summary class="small text-muted">@g.CheckIns.Count update(s)</summary>
+            <ul class="list-plain small mt-1">
+                @foreach (var c in g.CheckIns.OrderByDescending(c => c.CreatedAtUtc).Take(8))
+                {
+                    <li class="mb-1"><span class="text-muted">@Ui.Date(c.CreatedAtUtc)</span> · @(c.Actual is not null ? PerfUi.Value(c.Actual, g.Unit) : $"{c.Progress}%") · <span class="badge @PerfUi.HealthBadge(c.Health)">@c.Health.Humanize()</span> @c.Comment <span class="text-muted">(@c.RecordedBy)</span></li>
+                }
+            </ul>
+        </details>
+    }
+</div>

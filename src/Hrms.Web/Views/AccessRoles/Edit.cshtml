@@ -1,0 +1,57 @@
+@model AccessRole
+@{
+    var isNew = Model.Id == 0;
+    ViewData["Title"] = isNew ? "New role" : Model.Name;
+    int? routeCompany = ViewBag.RouteCompanyId;
+    var canManage = ViewBag.CanManage is true;
+    var readOnly = Model.IsLocked || !canManage;
+    var holders = ViewBag.Holders as List<Hrms.Web.Data.ApplicationUser> ?? [];
+}
+<partial name="_AccessTabs" />
+<a class="back-link" asp-action="Index" asp-route-companyId="@routeCompany"><i class="bi bi-arrow-left"></i>Back to roles</a>
+<div class="page-head">
+    <div><h1>@(isNew ? "New role" : Model.Name)</h1>
+        <p>@(Model.IsLocked ? "Has everything in the company, including permissions added in future, and can't be changed." : "Tick what holders of this role may do. Changes apply from their next click.")</p></div>
+</div>
+<form asp-action="Edit" asp-route-id="@Model.Id" asp-route-companyId="@routeCompany" method="post" novalidate>
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+    <div class="card mb-3">
+        <div class="card-body row g-3">
+            <div class="col-md-5"><label class="form-label req" for="name">Name</label>
+                <input id="name" name="name" value="@Model.Name" class="form-control" maxlength="100" required disabled="@readOnly" placeholder="e.g. HR officer (Lahore)" /></div>
+            <div class="col-md-7"><label class="form-label" for="description">Description</label>
+                <input id="description" name="description" value="@Model.Description" class="form-control" maxlength="300" disabled="@readOnly" placeholder="What this role is for" /></div>
+            <div class="col-12">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="requireTwoFactor" name="requireTwoFactor" value="true" checked="@(Model.RequireTwoFactor || Model.IsLocked)" disabled="@readOnly" />
+                    <label class="form-check-label" for="requireTwoFactor">Require two-step sign-in (an authenticator app as well as the password)</label>
+                </div>
+                <div class="form-text mt-0">Recommended for roles that can see pay or change who can do what. Holders are asked to set it up at their next sign-in.</div>
+            </div>
+        </div>
+    </div>
+
+    <partial name="_PermissionGrid" model="new PermissionGridModel(Permissions.Company, Permissions.Parse(Model.Permissions), readOnly)" />
+
+    @if (!readOnly)
+    {
+        <div class="sticky-actions">
+            <a class="btn btn-light" asp-action="Index" asp-route-companyId="@routeCompany">Cancel</a>
+            <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>@(isNew ? "Create role" : "Save role")</button>
+        </div>
+    }
+</form>
+
+@if (!isNew)
+{
+    <div class="card mt-3">
+        <div class="card-header"><i class="bi bi-people"></i> Logins with this role (@holders.Count)</div>
+        <div class="card-body d-flex flex-wrap gap-2">
+            @foreach (var u in holders)
+            {
+                <a class="badge text-bg-light border fw-normal text-decoration-none" asp-controller="Users" asp-action="Edit" asp-route-id="@u.Id" asp-route-companyId="@routeCompany">@u.FullName <span class="text-muted">@u.Email</span></a>
+            }
+            @if (holders.Count == 0) { <span class="small text-muted">Nobody yet. Give it to someone on the Logins page.</span> }
+        </div>
+    </div>
+}

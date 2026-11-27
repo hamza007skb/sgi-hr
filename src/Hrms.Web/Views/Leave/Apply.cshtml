@@ -1,0 +1,16 @@
+@{
+    ViewData["Title"] = "Record leave";
+    var types = ((List<LeaveType>)ViewBag.Types).Select(t => (t.Id, t.Name, t.AllowHalfDay));
+}
+<partial name="_Tabs" />
+<form asp-action="Apply" method="post" class="card" style="max-width:640px">
+    <div class="card-header"><i class="bi bi-calendar-plus"></i> Record leave for an employee</div>
+    <div class="card-body row g-3">
+        <div class="col-12"><label class="form-label req" for="employeeId">Employee</label><select id="employeeId" name="employeeId" class="form-select" asp-items="ViewBag.Employees" required><option value="">— Select —</option></select></div>
+        <partial name="_LeaveFields" model="types" />
+        <div class="col-12">
+            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="approveNow" name="approveNow" value="true" checked /><label class="form-check-label" for="approveNow">Approve now (otherwise it goes to the employee's manager)</label></div>
+        </div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

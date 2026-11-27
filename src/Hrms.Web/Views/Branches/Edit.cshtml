@@ -1,0 +1,69 @@
+@model Hrms.Web.Controllers.BranchesController.Form
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add branch" : Model.Name;
+}
+@section Head {
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" method="post">
+    <input type="hidden" asp-for="Id" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header"><i class="bi bi-geo-alt"></i> @(Model.Id == 0 ? "New branch" : "Branch details")</div>
+                <div class="card-body row g-3">
+                    <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+                    <div class="col-md-4"><label asp-for="Code" class="form-label"></label><input asp-for="Code" class="form-control" /></div>
+                    <div class="col-12"><label asp-for="Address" class="form-label"></label><input asp-for="Address" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="City" class="form-label"></label><input asp-for="City" class="form-control" /></div>
+                    <div class="col-md-6"><label asp-for="Phone" class="form-label"></label><input asp-for="Phone" class="form-control" /></div>
+                    <div class="col-12 d-flex gap-4">
+                        <div class="form-check form-switch"><input asp-for="IsHeadOffice" class="form-check-input" role="switch" /><label asp-for="IsHeadOffice" class="form-check-label"></label></div>
+                        <div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label"></label></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header"><i class="bi bi-bullseye"></i> Attendance geofence</div>
+                <div class="card-body">
+                    <p class="small text-muted mb-2">Click the map to place the office, or type the coordinates. Mobile check-ins are accepted inside the circle.</p>
+                    <div id="map" class="map-box mb-3"></div>
+                    <div class="row g-2">
+                        <div class="col-4"><label asp-for="Latitude" class="form-label"></label><input asp-for="Latitude" class="form-control" step="any" /></div>
+                        <div class="col-4"><label asp-for="Longitude" class="form-label"></label><input asp-for="Longitude" class="form-control" step="any" /></div>
+                        <div class="col-4"><label asp-for="GeofenceRadiusMeters" class="form-label"></label><input asp-for="GeofenceRadiusMeters" class="form-control" /></div>
+                        <div class="col-12"><span asp-validation-for="Latitude" class="field-validation-error"></span><span asp-validation-for="Longitude" class="field-validation-error"></span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="sticky-actions mt-3"><a class="btn btn-light" asp-action="Index">Cancel</a><button class="btn btn-primary">Save branch</button></div>
+</form>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        (() => {
+            const lat = document.getElementById("Latitude"), lng = document.getElementById("Longitude"), rad = document.getElementById("GeofenceRadiusMeters");
+            if (!window.L) { document.getElementById("map").outerHTML = '<div class="empty">Map unavailable offline. Enter coordinates by hand.</div>'; return; }
+            const start = lat.value && lng.value ? [parseFloat(lat.value), parseFloat(lng.value)] : [30.3753, 69.3451];
+            const map = L.map("map").setView(start, lat.value ? 16 : 5);
+            L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+            let marker = null, circle = null;
+            const draw = () => {
+                if (!lat.value || !lng.value) return;
+                const p = [parseFloat(lat.value), parseFloat(lng.value)], r = parseInt(rad.value || "0", 10);
+                marker ? marker.setLatLng(p) : marker = L.marker(p).addTo(map);
+                circle ? circle.setLatLng(p).setRadius(r) : circle = L.circle(p, { radius: r, color: "#4f46e5", fillOpacity: .12 }).addTo(map);
+            };
+            map.on("click", e => { lat.value = e.latlng.lat.toFixed(6); lng.value = e.latlng.lng.toFixed(6); draw(); });
+            [lat, lng, rad].forEach(i => i.addEventListener("input", draw));
+            draw();
+        })();
+    </script>
+}

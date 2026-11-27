@@ -1,0 +1,31 @@
+@model List<Department>
+@{
+    ViewData["Title"] = "Departments";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>Departments</h1><p>@Model.Count departments</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add department</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Department</th><th>Parent</th><th>Head</th><th class="text-end">Employees</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var d in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = d.Id })">
+                    <td><span class="person-name">@d.Name</span> @if (d.Code is not null) { <span class="text-muted small ms-1">@d.Code</span> }</td>
+                    <td>@(d.ParentDepartment?.Name ?? "—")</td>
+                    <td>@if (d.HeadEmployee is { } h) { <a asp-controller="Employees" asp-action="Details" asp-route-id="@h.Id">@h.FullName</a> } else { <span class="text-muted">—</span> }</td>
+                    <td class="text-end">@counts.GetValueOrDefault(d.Id)</td>
+                    <td>@if (d.IsActive) { <span class="badge text-bg-success">Active</span> } else { <span class="badge text-bg-secondary">Inactive</span> }</td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@d.Id" method="post" data-confirm="Delete department '@d.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Count == 0) { <div class="empty"><i class="bi bi-diagram-3"></i>No departments yet.</div> }
+    </div>
+</div>

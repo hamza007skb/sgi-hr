@@ -1,0 +1,44 @@
+@model List<AppraisalTemplate>
+@{
+    ViewData["Title"] = "Appraisal forms";
+    var inUse = (Dictionary<int, int>)ViewBag.InUse;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+}
+<partial name="~/Views/Performance/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Appraisal forms</h1><p>What a review rates and how it adds up. Each cycle uses a form; HR can switch individuals to another one before their review starts.</p></div>
+    @if (canManage) { <a class="btn btn-primary" asp-action="EditTemplate"><i class="bi bi-plus-lg me-1"></i>Add form</a> }
+</div>
+<div class="row g-3">
+@foreach (var t in Model)
+{
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 @(t.IsActive ? "" : "opacity-50")">
+            <div class="card-header justify-content-between">
+                <span><i class="bi bi-ui-checks"></i> @t.Name</span>
+                @if (canManage)
+                {
+                    <span class="d-flex gap-1">
+                        <a class="btn btn-sm btn-light" asp-action="EditTemplate" asp-route-id="@t.Id" title="Edit"><i class="bi bi-pencil"></i></a>
+                        <form asp-action="DeleteTemplate" asp-route-id="@t.Id" method="post" data-confirm="Delete form '@t.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+                    </span>
+                }
+            </div>
+            <div class="card-body small">
+                @if (t.Description is not null) { <p>@t.Description</p> }
+                <div class="bar-track mb-1" style="height:10px"><div class="bar-fill" style="width:@t.GoalsWeight%"></div></div>
+                <div class="d-flex justify-content-between mb-3"><span>Goals &amp; KPIs <strong>@t.GoalsWeight%</strong></span><span>Competencies <strong>@t.CompetenciesWeight%</strong></span></div>
+                <div class="d-flex flex-wrap gap-1 mb-3">
+                    <span class="chip"><i class="bi @(t.SelfReview ? "bi-check-circle text-success" : "bi-x-circle text-muted")"></i>Self-review</span>
+                    <span class="chip"><i class="bi bi-check-circle text-success"></i>Line manager</span>
+                    <span class="chip"><i class="bi @(t.SecondLevelReview ? "bi-check-circle text-success" : "bi-x-circle text-muted")"></i>Second level</span>
+                </div>
+                <div class="fw-semibold mb-1">Competencies (weight)</div>
+                <div class="text-muted">@(t.Competencies.Count == 0 ? "None: goals only" : string.Join(", ", t.Competencies.OrderByDescending(c => c.Weight).ThenBy(c => c.Competency?.Name).Select(c => $"{c.Competency?.Name} ({c.Weight})")))</div>
+                <div class="text-muted mt-2">Used by @inUse.GetValueOrDefault(t.Id) cycle(s)@(t.IsActive ? "" : " · inactive")</div>
+            </div>
+        </div>
+    </div>
+}
+</div>
+@if (Model.Count == 0) { <div class="card"><div class="empty"><i class="bi bi-ui-checks"></i>No forms yet. Add one, or load the starter library from the Rating scale tab.</div></div> }

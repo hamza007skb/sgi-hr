@@ -1,0 +1,34 @@
+@model List<Shift>
+@{
+    ViewData["Title"] = "Shifts";
+    var counts = (Dictionary<int, int>)ViewBag.Counts;
+    int unassigned = ViewBag.Unassigned;
+    string Offs(WeekDays d) => string.Join(", ", Enum.GetValues<DayOfWeek>().Where(x => d.Includes(x)).Select(x => x.ToString()[..3]));
+}
+<partial name="_SetupTabs" />
+<div class="page-head">
+    <div><h1>Shifts</h1><p>Working hours, grace periods and weekly offs. Employees without a shift follow the default.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add shift</a>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Shift</th><th>Hours</th><th>Break</th><th>Late after</th><th>Full / half day</th><th>Weekly off</th><th class="text-end">Employees</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var s in Model)
+            {
+                <tr class="row-link" data-href="@Url.Action("Edit", new { id = s.Id })">
+                    <td><span class="person-name">@s.Name</span> @if (s.IsDefault) { <span class="badge badge-soft ms-1">Default</span> } @if (!s.IsActive) { <span class="badge text-bg-secondary ms-1">Inactive</span> } @if (s.CrossesMidnight) { <span class="chip ms-1"><i class="bi bi-moon"></i>Night</span> }</td>
+                    <td class="text-nowrap">@s.StartTime.ToString("HH:mm") – @s.EndTime.ToString("HH:mm")</td>
+                    <td>@s.BreakMinutes min</td>
+                    <td>@s.LateGraceMinutes min</td>
+                    <td>@AttendanceUi.Hours(s.FullDayMinutes) / @AttendanceUi.Hours(s.HalfDayMinutes)</td>
+                    <td>@(s.WeeklyOffDays == WeekDays.None ? "None" : Offs(s.WeeklyOffDays))</td>
+                    <td class="text-end">@(counts.GetValueOrDefault(s.Id) + (s.IsDefault ? unassigned : 0))</td>
+                    <td class="text-end"><form asp-action="Delete" asp-route-id="@s.Id" method="post" data-confirm="Delete shift '@s.Name'?"><button class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

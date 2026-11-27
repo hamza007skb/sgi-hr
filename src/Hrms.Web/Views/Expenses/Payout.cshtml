@@ -1,0 +1,59 @@
+@model ExpensePayout
+@{
+    var period = new DateOnly(Model.Year, Model.Month, 1);
+    ViewData["Title"] = $"{Model.ExpenseHead?.Name ?? "Expense"} payout {Ui.Date(Model.PaidOn)}";
+    var lines = (List<ExpensePayoutLine>)ViewBag.Lines;
+    var heads = (Dictionary<int, string>)ViewBag.Heads;
+    var canPay = Access.Can(Permissions.ExpensesPay);
+    var printHeads = (List<(int Id, string Name)>)ViewBag.PrintHeads;
+    var what = Model.ExpenseHead?.Name ?? "Expenses";
+}
+<partial name="_Tabs" />
+<a class="back-link" asp-action="Payouts" asp-route-year="@Model.Year" asp-route-month="@Model.Month" asp-route-headId="@Model.ExpenseHeadId"><i class="bi bi-arrow-left"></i> Payouts</a>
+<div class="page-head">
+    <div><h1>@what paid @Ui.Date(Model.PaidOn)</h1><p>@(Model.ExpenseHead is null ? "Every expense together (paid before each was paid on its own)" : what) up to @period.ToString("MMMM yyyy") · @lines.Count employee(s) · <strong>@Ui.Money(Model.Total)</strong> · by @Model.PaidBy@(Model.Notes is { } n ? $" · {n}" : "")</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (Model.ExpenseHead is not null || printHeads.Count <= 1)
+        {
+            <a class="btn btn-primary" asp-action="PrintPayout" asp-route-id="@Model.Id" target="_blank"><i class="bi bi-printer me-1"></i>Print</a>
+        }
+        else
+        {
+            <div class="dropdown">
+                <button class="btn btn-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-printer me-1"></i>Print</button>
+                <ul class="dropdown-menu">
+                    @foreach (var h in printHeads) { <li><a class="dropdown-item" asp-action="PrintPayout" asp-route-id="@Model.Id" asp-route-headId="@h.Id" target="_blank">@h.Name</a></li> }
+                    <li><hr class="dropdown-divider" /></li>
+                    <li><a class="dropdown-item" asp-action="PrintPayout" asp-route-id="@Model.Id" target="_blank">Each on its own page</a></li>
+                </ul>
+            </div>
+        }
+        <a class="btn btn-light border" asp-action="Export" asp-route-payoutId="@Model.Id"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+        @if (canPay)
+        {
+            <a class="btn btn-light border" asp-action="BankLetter" asp-route-id="@Model.Id" target="_blank"><i class="bi bi-envelope-paper me-1"></i>Bank letter</a>
+            <a class="btn btn-light border" asp-action="BankFile" asp-route-id="@Model.Id"><i class="bi bi-bank me-1"></i>Bank file</a>
+            <form asp-action="Undo" asp-route-id="@Model.Id" method="post" data-confirm="Undo this payout? Its @Ui.Money(Model.Total) of expenses become unpaid again, and can be changed and paid again.">
+                <button class="btn btn-light border text-danger"><i class="bi bi-arrow-counterclockwise me-1"></i>Undo</button></form>
+        }
+    </div>
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Employee</th><th>Expenses</th><th class="text-end">Amount</th><th>Paid to</th></tr></thead>
+            <tbody>
+            @foreach (var l in lines)
+            {
+                <tr>
+                    <td><a class="person-name text-decoration-none" asp-action="Employee" asp-route-id="@l.EmployeeId" asp-route-year="@Model.Year" asp-route-month="@Model.Month">@l.Employee!.FullName</a><div class="person-sub">@l.Employee.EmployeeCode@(l.Employee.Department is { } d ? $" · {d.Name}" : "")</div></td>
+                    <td class="small">@heads.GetValueOrDefault(l.EmployeeId)</td>
+                    <td class="text-end fw-semibold">@Ui.Money(l.Amount)</td>
+                    <td class="small">@if (l.PaymentMode == PaymentMode.BankTransfer) { <span>@l.BankName</span> <span class="text-muted">@(l.Iban ?? l.BankAccountNo ?? "no account on file")</span> } else { @l.PaymentMode.Humanize() }</td>
+                </tr>
+            }
+            </tbody>
+            <tfoot><tr class="fw-semibold"><td colspan="2">Total</td><td class="text-end">@Ui.Money(lines.Sum(l => l.Amount))</td><td></td></tr></tfoot>
+        </table>
+    </div>
+</div>

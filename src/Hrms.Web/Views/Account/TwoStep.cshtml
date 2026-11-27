@@ -1,0 +1,73 @@
+@model Hrms.Web.Controllers.AccountController.TwoStepModel
+@{
+    ViewData["Title"] = "Two-step sign-in";
+    Layout = "_SignInLayout";
+    var recovery = Model.UseRecoveryCode;
+}
+<div class="login-step"><i class="bi @(recovery ? "bi-key" : "bi-shield-lock")"></i></div>
+<h2>@(recovery ? "Use a recovery code" : "Enter your code")</h2>
+<p class="login-sub">@(recovery
+    ? "Enter one of the recovery codes you saved when you set up two-step sign-in. Each code works once."
+    : "Open the authenticator app on your phone and enter the 6-digit code for SGI HRMS.")</p>
+
+<form asp-action="TwoStep" method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <input type="hidden" asp-for="RememberMe" />
+    <input type="hidden" asp-for="UseRecoveryCode" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
+
+    <label asp-for="Code" class="form-label">@(recovery ? "Recovery code" : "6-digit code")</label>
+    @if (recovery)
+    {
+        <div class="login-field">
+            <i class="bi bi-key"></i>
+            <input asp-for="Code" class="form-control font-monospace" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus />
+        </div>
+    }
+    else
+    {
+        <div class="login-field login-otp">
+            <input asp-for="Code" class="form-control" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000000" autofocus />
+        </div>
+    }
+    <span asp-validation-for="Code" class="field-validation-error"></span>
+
+    @if (!recovery)
+    {
+        <div class="form-check login-row d-block">
+            <input asp-for="RememberDevice" class="form-check-input" />
+            <label asp-for="RememberDevice" class="form-check-label"></label>
+            <div class="small text-muted">Only on a computer or phone that is yours.</div>
+        </div>
+    }
+    else
+    {
+        <div class="login-row"></div>
+    }
+
+    <button class="login-submit">
+        <span class="login-submit-text">Verify <i class="bi bi-arrow-right"></i></span>
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    </button>
+</form>
+
+<div class="login-links">
+    @if (recovery) { <a asp-action="TwoStep" asp-route-returnUrl="@Model.ReturnUrl" asp-route-rememberMe="@Model.RememberMe"><i class="bi bi-phone"></i> Use the authenticator app instead</a> }
+    else { <a asp-action="TwoStep" asp-route-returnUrl="@Model.ReturnUrl" asp-route-rememberMe="@Model.RememberMe" asp-route-recovery="true"><i class="bi bi-key"></i> Lost your phone? Use a recovery code</a> }
+    <a asp-action="Login"><i class="bi bi-arrow-left"></i> Start again</a>
+</div>
+@if (recovery) { <p class="small text-muted text-center mt-3 mb-0">No codes either? Ask your company administrator to reset your two-step sign-in.</p> }
+
+@section Scripts {
+<script>
+(() => {
+    // The 6-digit box keeps only digits, and a full code sends itself (authenticator apps paste all six at once).
+    const code = document.querySelector('.login-otp input');
+    if (!code) return;
+    code.addEventListener('input', () => {
+        code.value = code.value.replace(/\D/g, '').slice(0, 6);
+        if (code.value.length === 6) code.form.requestSubmit();
+    });
+})();
+</script>
+}

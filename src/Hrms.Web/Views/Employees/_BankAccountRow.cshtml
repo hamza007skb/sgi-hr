@@ -1,0 +1,25 @@
+@model BankAccountRow
+@{
+    var p = $"BankAccounts[{Model.Index}]";
+    var r = Model.Row;
+    // Errors come back keyed by the field's name; a row copied from the template has none.
+    string Css(string field) => ViewData.ModelState.TryGetValue($"{p}.{field}", out var s) && s.Errors.Count > 0 ? "form-control input-validation-error" : "form-control";
+    IHtmlContent Message(string field) => Html.ValidationMessage($"{p}.{field}", null, new { @class = "field-validation-error" });
+}
+<div class="bank-account border rounded-3 p-3 mb-2" data-bank-row>
+    <input type="hidden" name="@(p).Id" value="@r.Id" data-field="Id" />
+    <div class="row g-2">
+        <div class="col-md-4"><label class="form-label small">Bank</label><input name="@(p).BankName" value="@r.BankName" data-field="BankName" class="@Css("BankName")" list="banks" maxlength="150" />@Message("BankName")</div>
+        <div class="col-md-4"><label class="form-label small">Branch</label><input name="@(p).BankBranch" value="@r.BankBranch" data-field="BankBranch" class="form-control" maxlength="150" /></div>
+        <div class="col-md-4"><label class="form-label small">Account title</label><input name="@(p).AccountTitle" value="@r.AccountTitle" data-field="AccountTitle" class="form-control" maxlength="150" /></div>
+        <div class="col-md-5"><label class="form-label small">Account no.</label><input name="@(p).AccountNo" value="@r.AccountNo" data-field="AccountNo" class="@Css("AccountNo")" maxlength="50" />@Message("AccountNo")</div>
+        <div class="col-md-7"><label class="form-label small">IBAN</label><input name="@(p).Iban" value="@r.Iban" data-field="Iban" class="@Css("Iban") text-uppercase" maxlength="40" placeholder="e.g. PK36SCBL0000001123456702" />@Message("Iban")</div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+        <div class="form-check mb-0">
+            <input class="form-check-input" type="radio" name="SalaryAccount" value="@Model.Index" id="salary-@Model.Index" data-field="SalaryAccount" checked="@Model.IsSalary" />
+            <label class="form-check-label small fw-semibold" for="salary-@Model.Index">Salary account <span class="fw-normal text-muted">(salary is paid into this one)</span></label>
+        </div>
+        <button type="button" class="btn btn-sm btn-light text-danger" data-remove-bank><i class="bi bi-trash me-1"></i>Remove</button>
+    </div>
+</div>

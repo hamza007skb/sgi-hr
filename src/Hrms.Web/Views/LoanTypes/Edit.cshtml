@@ -1,0 +1,23 @@
+@model LoanType
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add loan type" : Model.Name;
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:720px">
+    <div class="card-header"><i class="bi bi-bank"></i> @(Model.Id == 0 ? "New loan type" : "Edit loan type")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" maxlength="100" placeholder="e.g. Provident Fund Loan" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="DisplayOrder" class="form-label">Order</label><input asp-for="DisplayOrder" class="form-control" type="number" /></div>
+        <div class="col-12"><label asp-for="PayslipText" class="form-label">On the payslip</label><input asp-for="PayslipText" class="form-control" maxlength="150" placeholder="e.g. PF loan instalment" />
+            <div class="form-text">The line each instalment shows as. Blank uses the name followed by "instalment".</div></div>
+        <div class="col-12"><div class="small fw-semibold">Limits <span class="text-muted fw-normal">(optional, checked when a loan is recorded; blank means no limit)</span></div></div>
+        <div class="col-md-4"><label asp-for="MaxAmount" class="form-label">Maximum amount</label><input asp-for="MaxAmount" asp-format="{0:0.##}" class="form-control" type="number" min="1" step="1" placeholder="No limit" /><span asp-validation-for="MaxAmount" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="MaxInstallments" class="form-label">Maximum instalments</label><input asp-for="MaxInstallments" class="form-control" type="number" min="1" step="1" placeholder="No limit" /><span asp-validation-for="MaxInstallments" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="MinServiceMonths" class="form-label">Minimum service (months)</label><input asp-for="MinServiceMonths" class="form-control" type="number" min="0" step="1" placeholder="None" /><span asp-validation-for="MinServiceMonths" class="field-validation-error"></span></div>
+        <div class="col-12"><div class="form-check"><input asp-for="FromProvidentFund" class="form-check-input" /><label asp-for="FromProvidentFund" class="form-check-label">Lent from the employee's provident fund</label></div>
+            <div class="form-text">The loan comes off their provident fund balance when paid out, and each instalment goes back in. Shown on the provident fund ledger.</div></div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div>
+            <div class="form-text">An inactive type can't be chosen for new loans; loans already recorded keep it.</div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

@@ -1,0 +1,15 @@
+@model Designation
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add designation" : Model.Title;
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:620px">
+    <div class="card-header"><i class="bi bi-award"></i> @(Model.Id == 0 ? "New designation" : "Edit designation")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Title" class="form-label req"></label><input asp-for="Title" class="form-control" /><span asp-validation-for="Title" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="Code" class="form-label"></label><input asp-for="Code" class="form-control" /></div>
+        <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="3"></textarea></div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>

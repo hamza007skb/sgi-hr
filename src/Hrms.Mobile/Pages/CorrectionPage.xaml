@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:AppPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Hrms.Mobile.Pages"
+               x:Class="Hrms.Mobile.Pages.CorrectionPage"
+               x:Name="page"
+               Title="Fix a day"
+               BackgroundColor="#F5F7FB">
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="14">
+            <Label Text="Forgot to check in or out? Tell your manager the real times. Once approved, the day is recalculated." TextColor="#475569" />
+            <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="16">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Date" FontAttributes="Bold" TextColor="#334155" />
+                    <DatePicker x:Name="Date" Format="ddd d MMM yyyy" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="Check-in time" FontAttributes="Bold" TextColor="#334155" VerticalOptions="Center" />
+                        <Switch x:Name="HasIn" Grid.Column="1" IsToggled="False" />
+                    </Grid>
+                    <TimePicker x:Name="InTime" Time="09:00" IsEnabled="{Binding IsToggled, Source={x:Reference HasIn}}" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="Check-out time" FontAttributes="Bold" TextColor="#334155" VerticalOptions="Center" />
+                        <Switch x:Name="HasOut" Grid.Column="1" IsToggled="True" />
+                    </Grid>
+                    <TimePicker x:Name="OutTime" Time="18:00" IsEnabled="{Binding IsToggled, Source={x:Reference HasOut}}" />
+                    <Label Text="Reason" FontAttributes="Bold" TextColor="#334155" />
+                    <Editor x:Name="Reason" Placeholder="e.g. Forgot to check out" AutoSize="TextChanges" MaxLength="500" />
+                </VerticalStackLayout>
+            </Border>
+            <Button Text="Send for approval" Clicked="OnSubmit" HeightRequest="50" CornerRadius="12" FontAttributes="Bold" />
+            <ActivityIndicator IsRunning="{Binding Loading, Source={x:Reference page}}" IsVisible="{Binding Loading, Source={x:Reference page}}" Color="{StaticResource Primary}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:AppPage>

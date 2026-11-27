@@ -1,0 +1,74 @@
+@model MonthRegisterViewModel
+@{
+    ViewData["Title"] = $"Register {Model.First:MMMM yyyy}";
+    var prev = Model.First.AddMonths(-1);
+    var next = Model.First.AddMonths(1);
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+<partial name="_Tabs" />
+<div class="page-head">
+    <div><h1>@Model.First.ToString("MMMM yyyy")</h1><p>@Model.Employees.Count employees</p></div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-light border" asp-action="Register" asp-route-year="@prev.Year" asp-route-month="@prev.Month" asp-route-branchId="@Model.BranchId" asp-route-departmentId="@Model.DepartmentId"><i class="bi bi-chevron-left"></i></a>
+        <a class="btn btn-light border" asp-action="Register" asp-route-year="@next.Year" asp-route-month="@next.Month" asp-route-branchId="@Model.BranchId" asp-route-departmentId="@Model.DepartmentId"><i class="bi bi-chevron-right"></i></a>
+        <a class="btn btn-light border" asp-action="ExportRegister" asp-route-year="@Model.Year" asp-route-month="@Model.Month" asp-route-branchId="@Model.BranchId" asp-route-departmentId="@Model.DepartmentId"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+        <form asp-action="Reprocess" method="post" data-confirm="Recalculate the whole month from punches, leave and holidays?">
+            <input type="hidden" name="from" value="@Model.First.ToString("yyyy-MM-dd")" /><input type="hidden" name="to" value="@Model.First.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd")" />
+            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+            <button class="btn btn-light border"><i class="bi bi-arrow-repeat me-1"></i>Recalculate month</button>
+        </form>
+    </div>
+</div>
+<form method="get" class="card mb-3">
+    <input type="hidden" name="year" value="@Model.Year" /><input type="hidden" name="month" value="@Model.Month" />
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label" for="branchId">Branch</label><select id="branchId" name="branchId" class="form-select" asp-items="ViewBag.Branches"><option value="">All</option></select></div>
+        <div class="col-md-5"><label class="form-label" for="departmentId">Department</label><select id="departmentId" name="departmentId" class="form-select" asp-items="ViewBag.Departments"><option value="">All</option></select></div>
+        <div class="col-md-3 d-grid"><button class="btn btn-primary">Show</button></div>
+    </div>
+</form>
+<div class="legend mb-2">
+    @foreach (var (code, css, label) in new[] { ("P", "att-present", "Present"), ("P", "att-late", "Late"), ("½", "att-half", "Half day"), ("A", "att-absent", "Absent"), ("L", "att-leave", "Leave"), ("M", "att-missing", "Missing punch"), ("H", "att-holiday", "Holiday"), ("W", "att-off", "Weekly off"), ("•", "att-progress", "In progress") })
+    {
+        <span><span class="att @css">@code</span> @label</span>
+    }
+</div>
+<div class="card">
+    <div class="table-responsive">
+        <table class="table register mb-0">
+            <thead>
+            <tr>
+                <th class="sticky-col">Employee</th>
+                @for (var d = 1; d <= Model.DaysInMonth; d++)
+                {
+                    var date = new DateOnly(Model.Year, Model.Month, d);
+                    <th class="@(date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? "wk" : "")">@d<div class="fw-normal" style="font-size:.6rem">@date.DayOfWeek.ToString()[..2]</div></th>
+                }
+                <th title="Present days">P</th><th title="Absent days">A</th><th title="Leave days">L</th><th title="Late arrivals">Late</th><th title="Overtime hours">OT</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var e in Model.Employees)
+            {
+                var own = Model.Days.Where(kv => kv.Key.EmployeeId == e.Id).Select(kv => kv.Value).ToList();
+                <tr>
+                    <td class="sticky-col"><a asp-action="Employee" asp-route-id="@e.Id" asp-route-year="@Model.Year" asp-route-month="@Model.Month" class="text-decoration-none"><span class="person-name">@e.FullName</span></a><div class="person-sub">@e.EmployeeCode</div></td>
+                    @for (var d = 1; d <= Model.DaysInMonth; d++)
+                    {
+                        var date = new DateOnly(Model.Year, Model.Month, d);
+                        var day = Model.Days.GetValueOrDefault((e.Id, date));
+                        var (code, css, label) = AttendanceUi.Badge(day);
+                        var tip = day is null ? "" : $"{date:ddd dd MMM}: {label}" + (day.FirstIn is null ? "" : $" · {AttendanceUi.Time(day.FirstIn)}–{AttendanceUi.Time(day.LastOut)}");
+                        <td><span class="att @css @(date == today ? "today" : "")" title="@tip">@code</span></td>
+                    }
+                    <td class="fw-semibold">@own.Count(x => x.Status == AttendanceStatus.Present)</td>
+                    <td class="fw-semibold text-danger">@own.Sum(x => x.AbsentDays).ToString("0.#")</td>
+                    <td class="fw-semibold">@own.Sum(x => x.LeaveDays).ToString("0.#")</td>
+                    <td>@own.Count(x => x.IsLate)</td>
+                    <td>@((own.Sum(x => x.OvertimeMinutes) / 60.0).ToString("0.#"))</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

@@ -1,0 +1,181 @@
+@model PayrollRun
+@{
+    ViewData["Title"] = $"Payroll {Hrms.Web.Controllers.PayrollController.RunName(Model)}";
+    var slips = (List<Payslip>)ViewBag.Payslips;
+    var counts = (Dictionary<PayslipStatus, int>)ViewBag.Counts;
+    int warnings = ViewBag.Warnings;
+    var adjustments = (List<PayrollAdjustment>)ViewBag.Adjustments;
+    string? show = ViewBag.Show;
+    string currency = ViewBag.Currency;
+    var errors = counts.GetValueOrDefault(PayslipStatus.Error);
+    var held = counts.GetValueOrDefault(PayslipStatus.OnHold);
+    var steps = new[] { PayrollRunStatus.Draft, PayrollRunStatus.Calculated, PayrollRunStatus.Approved, PayrollRunStatus.Paid };
+}
+<partial name="_Tabs" />
+@if (ViewBag.ScopedTotals is true)
+{
+    <div class="alert alert-light border small py-2"><i class="bi bi-funnel me-1"></i>Totals cover only the employees you can see, not the whole company.</div>
+}
+<div class="page-head">
+    <div>
+        <h1>@Model.PeriodStart.ToString("MMMM yyyy")@if (Model.Branch is not null || Model.EmploymentTypes is not null) { var s = Hrms.Web.Services.Payroll.PayrollService.Scope(Model); <span class="text-muted fw-normal"> · @(char.ToUpperInvariant(s[0]) + s[1..])</span> } <span class="badge @Ui.RunBadge(Model.Status) align-middle fs-6">@Model.Status</span></h1>
+        <p>@Ui.Date(Model.PeriodStart) – @Ui.Date(Model.PeriodEnd)@(Model.CalculatedAtUtc is { } c ? $" · calculated {c.ToLocalTime():dd MMM HH:mm} by {Model.CalculatedBy}" : "")@(Model.ApprovedBy is null ? "" : $" · approved by {Model.ApprovedBy}")</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (!Model.IsLocked)
+        {
+            <a class="btn @(Model.Status == PayrollRunStatus.Draft ? "btn-primary" : "btn-light border")" asp-action="Calculate" asp-route-id="@Model.Id"><i class="bi bi-calculator me-1"></i>@(Model.Status == PayrollRunStatus.Draft ? "Calculate" : "Recalculate")</a>
+        }
+        @if (Model.Status == PayrollRunStatus.Calculated)
+        {
+            <form asp-action="Approve" asp-route-id="@Model.Id" method="post" data-confirm="Approve payroll for @Hrms.Web.Controllers.PayrollController.RunName(Model)? Payslips become visible to employees and loan instalments are recovered.">
+                <button class="btn btn-success" @(errors > 0 ? "disabled" : "") title="@(errors > 0 ? "Fix or hold the payslips with errors first" : "")"><i class="bi bi-check2-circle me-1"></i>Approve</button></form>
+        }
+        @if (Model.Status == PayrollRunStatus.Approved)
+        {
+            <form asp-action="Paid" asp-route-id="@Model.Id" method="post" class="d-flex gap-1"><input type="date" name="paidOn" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" style="width:150px" /><button class="btn btn-success"><i class="bi bi-bank me-1"></i>Mark paid</button></form>
+            <form asp-action="Reopen" asp-route-id="@Model.Id" method="post" data-confirm="Reopen this payroll? Loan recoveries from it will be reversed and payslips hidden from employees."><button class="btn btn-light border">Reopen</button></form>
+        }
+        @if (Model.Status != PayrollRunStatus.Draft)
+        {
+            <a class="btn btn-light border" asp-action="SalarySheet" asp-route-id="@Model.Id"><i class="bi bi-table me-1"></i>Salary sheet</a>
+            <a class="btn btn-light border" asp-action="PrintPayslips" asp-route-id="@Model.Id"><i class="bi bi-printer me-1"></i>Print payslips</a>
+            <a class="btn btn-light border" asp-action="Register" asp-route-id="@Model.Id"><i class="bi bi-file-earmark-excel me-1"></i>Register</a>
+        }
+        @if (Model.IsLocked)
+        {
+            <a class="btn btn-light border" asp-action="BankFile" asp-route-id="@Model.Id"><i class="bi bi-filetype-csv me-1"></i>Bank file</a>
+        }
+        @if (!Model.IsLocked)
+        {
+            <form asp-action="Delete" asp-route-id="@Model.Id" method="post" data-confirm="Delete this payroll run? One-off amounts for the month are kept."><button class="btn btn-light border text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
+        }
+    </div>
+</div>
+
+<div class="d-flex gap-2 mb-3 flex-wrap small">
+    @foreach (var s in steps)
+    {
+        var reached = (int)Model.Status >= (int)s;
+        <span class="chip @(reached ? "border-primary text-primary" : "text-muted")"><i class="bi @(reached ? "bi-check-circle-fill" : "bi-circle")"></i>@s</span>
+        @if (s != PayrollRunStatus.Paid) { <i class="bi bi-chevron-right text-muted align-self-center"></i> }
+    }
+</div>
+
+@if (Model.Notes is not null) { <div class="alert alert-warning py-2"><i class="bi bi-clock-history me-1"></i>@Model.Notes</div> }
+@if (ViewBag.StaleSalaries is int stale && stale > 0)
+{
+    <div class="alert alert-warning py-2 d-flex gap-2 align-items-center flex-wrap"><i class="bi bi-arrow-repeat"></i>
+        <div class="flex-grow-1"><strong>@stale employee@(stale == 1 ? "'s salary has" : "s' salaries have") changed</strong> since this payroll was calculated, so their payslips still show the old figures.</div>
+        <a class="btn btn-sm btn-warning" asp-action="Calculate" asp-route-id="@Model.Id"><i class="bi bi-calculator me-1"></i>Recalculate</a></div>
+}
+@if (!Model.DeductAttendance && Model.Status != PayrollRunStatus.Draft)
+{
+    <div class="alert alert-info py-2"><i class="bi bi-calendar-check me-1"></i>Calculated without attendance deductions: everyone is paid for every day they were employed. <a asp-action="Calculate" asp-route-id="@Model.Id">Change</a></div>
+}
+@if (Model.Status != PayrollRunStatus.Draft && ((List<string>)ViewBag.OutsideBankFile) is { Count: > 0 } outside)
+{
+    <div class="alert alert-light border py-2 small"><i class="bi bi-cash-coin me-1"></i><strong>Not in the bank file, pay separately:</strong> @string.Join(", ", outside)</div>
+}
+
+@if (Model.Status != PayrollRunStatus.Draft)
+{
+    <div class="row g-3 mb-3">
+        @foreach (var (label, value, tint) in new[] { ("Employees paid", Model.EmployeeCount.ToString(), "tint-indigo"), ("Gross", Ui.Money(Model.TotalGross), "tint-sky"), ("Deductions", Ui.Money(Model.TotalDeductions), "tint-rose"), ("Net pay", Ui.Money(Model.TotalNet), "tint-green"), ("Employer cost", Ui.Money(Model.TotalEmployerCost), "tint-amber") })
+        {
+            <div class="col-6 col-xl"><div class="card stat py-2"><div><div class="stat-value" style="font-size:1.25rem">@value</div><div class="stat-label">@label @(label is "Employees paid" ? "" : currency)</div></div></div></div>
+        }
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-9">
+        <div class="card">
+            <div class="card-header justify-content-between flex-wrap">
+                <span><i class="bi bi-people"></i> Payslips</span>
+                <div class="btn-group btn-group-sm">
+                    <a class="btn @(show is null ? "btn-primary" : "btn-light border")" asp-route-id="@Model.Id">All</a>
+                    <a class="btn @(show == "issues" ? "btn-primary" : "btn-light border")" asp-route-id="@Model.Id" asp-route-show="issues">Issues <span class="badge @(errors > 0 ? "text-bg-danger" : "text-bg-secondary")">@(errors + warnings)</span></a>
+                    <a class="btn @(show == "hold" ? "btn-primary" : "btn-light border")" asp-route-id="@Model.Id" asp-route-show="hold">On hold <span class="badge text-bg-secondary">@held</span></a>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead><tr><th>Employee</th><th class="text-end">Days</th><th class="text-end">Gross salary</th><th class="text-end">Earned</th><th class="text-end">Deductions</th><th class="text-end">Net</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var p in slips)
+                    {
+                        <tr class="@(p.Status == PayslipStatus.Error ? "table-danger" : p.Status == PayslipStatus.OnHold ? "table-secondary" : "")">
+                            <td><a asp-action="Payslip" asp-route-id="@p.Id" class="person-name text-decoration-none">@p.EmployeeName</a>
+                                <div class="person-sub">@p.EmployeeCode · @p.Department@(p.Status == PayslipStatus.OnHold ? " · on hold" : "")</div>
+                                @if (p.Message is not null) { <div class="small @(p.Status == PayslipStatus.Error ? "text-danger" : "text-warning-emphasis")"><i class="bi bi-exclamation-triangle me-1"></i>@p.Message</div> }</td>
+                            @{ var byAttendance = p.AbsentDays + p.UnpaidLeaveDays + p.LatePenaltyDays; }
+                            <td class="text-end text-nowrap">@p.PayableDays.ToString("0.#")<span class="text-muted">/@p.DaysInPeriod.ToString("0")</span>
+                                @if (p.DeductedDays != byAttendance)
+                                {
+                                    <div class="small text-muted" title="Attendance shows @byAttendance.ToString("0.##") unpaid days">@p.DeductedDays.ToString("0.##") of @byAttendance.ToString("0.##") deducted</div>
+                                }</td>
+                            <td class="text-end">@Ui.Money(p.GrossSalary)</td>
+                            <td class="text-end">@Ui.Money(p.TotalEarnings)</td>
+                            <td class="text-end">@Ui.Money(p.TotalDeductions)</td>
+                            <td class="text-end fw-semibold">@Ui.Money(p.NetPay)</td>
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-light" asp-action="Payslip" asp-route-id="@p.Id" title="View payslip"><i class="bi bi-receipt"></i></a>
+                                @if (!Model.IsLocked && p.Status != PayslipStatus.Error)
+                                {
+                                    <form asp-action="Hold" asp-route-id="@p.Id" method="post" class="d-inline"><input type="hidden" name="runId" value="@Model.Id" /><input type="hidden" name="hold" value="@(p.Status == PayslipStatus.OnHold ? "false" : "true")" />
+                                        <button class="btn btn-sm btn-light" title="@(p.Status == PayslipStatus.OnHold ? "Release" : "Hold")"><i class="bi @(p.Status == PayslipStatus.OnHold ? "bi-play-circle" : "bi-pause-circle")"></i></button></form>
+                                }
+                                @if (p.Status == PayslipStatus.Error)
+                                {
+                                    <a class="btn btn-sm btn-outline-danger" asp-controller="Salaries" asp-action="Edit" asp-route-id="@p.EmployeeId">Fix salary</a>
+                                    @if (!Model.IsLocked)
+                                    {
+                                        <form asp-action="Hold" asp-route-id="@p.Id" method="post" class="d-inline"><input type="hidden" name="runId" value="@Model.Id" /><input type="hidden" name="hold" value="true" /><button class="btn btn-sm btn-light" title="Leave out of this payroll"><i class="bi bi-pause-circle"></i></button></form>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (slips.Count == 0) { <div class="empty"><i class="bi bi-calculator"></i>@(Model.Status == PayrollRunStatus.Draft ? "Not calculated yet. Add any one-off amounts, then calculate." : "Nothing to show.")</div> }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-plus-slash-minus"></i> One-off amounts</div>
+            <div class="card-body py-1">
+                <ul class="list-plain">
+                    @foreach (var a in adjustments)
+                    {
+                        <li>
+                            <div class="flex-grow-1 small"><strong>@a.Employee?.FullName</strong><div class="text-muted">@a.Description</div></div>
+                            <span class="text-nowrap @(a.Kind == ComponentKind.Deduction ? "text-danger" : "text-success")">@(a.Kind == ComponentKind.Deduction ? "−" : "+")@Ui.Money(a.Amount)</span>
+                            @if (!Model.IsLocked)
+                            {
+                                <form asp-action="DeleteAdjustment" asp-route-id="@a.Id" method="post"><input type="hidden" name="runId" value="@Model.Id" /><button class="btn btn-sm btn-link text-danger p-0" title="Remove"><i class="bi bi-x-lg"></i></button></form>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (adjustments.Count == 0) { <div class="empty py-3">Bonuses, arrears, fines…</div> }
+            </div>
+            @if (!Model.IsLocked)
+            {
+                <form asp-action="AddAdjustment" method="post" class="card-body border-top">
+                    <input type="hidden" name="runId" value="@Model.Id" />
+                    <select name="employeeId" class="form-select form-select-sm mb-2" asp-items="ViewBag.Employees" required><option value="">Employee…</option></select>
+                    <div class="d-flex gap-2 mb-2">
+                        <select name="kind" class="form-select form-select-sm"><option value="1">Earning</option><option value="2">Deduction</option></select>
+                        <input name="amount" type="number" step="0.01" min="0.01" class="form-control form-control-sm" placeholder="Amount" required />
+                    </div>
+                    <input name="description" class="form-control form-control-sm mb-2" placeholder="e.g. Eid bonus" required maxlength="200" />
+                    <div class="form-check small mb-2"><input class="form-check-input" type="checkbox" id="isTaxable" name="isTaxable" value="true" checked /><label class="form-check-label" for="isTaxable">Taxable (earnings)</label></div>
+                    <button class="btn btn-sm btn-primary w-100">Add</button>
+                </form>
+            }
+        </div>
+    </div>
+</div>

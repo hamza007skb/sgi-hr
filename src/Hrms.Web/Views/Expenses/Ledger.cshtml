@@ -1,0 +1,175 @@
+@using Hrms.Web.Services.Expenses
+@model List<ExpenseLedger>
+@{
+    var company = (Company)ViewBag.Company;
+    var heads = (List<ExpenseHead>)ViewBag.Heads;
+    int year = ViewBag.Year, month = ViewBag.Month;
+    var upTo = new DateOnly(year, month, 1);
+    var (prev, next) = (upTo.AddMonths(-1), upTo.AddMonths(1));
+    var single = ViewContext.RouteData.Values["action"]?.ToString() == "Ledger";
+    var first = Model.FirstOrDefault();
+    var head = first?.Head;
+    var span = ExpenseLedger.Span(new DateOnly(year, 1, 1), upTo);
+    ViewData["Title"] = single && first is not null ? $"{first.Head.Name} register · {first.Employee.FullName}" : $"{head?.Name ?? "Expense"} registers · {span}";
+    var canManage = Access.Can(Permissions.ExpensesManage);
+    string N(decimal v) => v.ToString("#,0.00");
+}
+@section Head {
+    <style>
+        .xl { font-size: 13px; color: #111; }
+        .xl-head { text-align: center; margin-bottom: 14px; position: relative; }
+        .xl-head img { max-height: 46px; position: absolute; left: 0; top: 0; }
+        .xl-company { font-size: 22px; font-weight: 700; }
+        .xl-title { font-size: 16px; font-weight: 700; margin-top: 4px; }
+        .xl-period { font-weight: 600; margin-top: 2px; }
+        .xl-printed { position: absolute; right: 0; top: 0; font-size: 11px; color: #64748b; }
+        .xl-who { display: grid; grid-template-columns: 1fr auto; gap: 0 24px; margin-bottom: 8px; align-items: end; }
+        .xl-who dl { display: grid; grid-template-columns: 110px auto 90px 1fr; gap: 3px 8px; margin: 0; }
+        .xl-who dl.xl-limit { grid-template-columns: auto auto; }
+        .xl-who dt { font-weight: 600; white-space: nowrap; }
+        .xl-who dd { margin: 0; font-weight: 600; }
+        .xl-who .xl-name { font-size: 15px; font-weight: 700; }
+        .xl-who dl.xl-limit dd { font-weight: 400; text-align: right; }
+        .xl table { border-collapse: collapse; width: 100%; }
+        .xl th, .xl td { border: 1px solid #334155; padding: 5px 6px; }
+        .xl thead th { font-weight: 700; text-align: left; }
+        .xl td.n, .xl th.n { text-align: right; white-space: nowrap; }
+        .xl td.d { white-space: nowrap; width: 1%; }
+        .xl tr.period td { background: #f1f5f9; font-weight: 600; }
+        .xl tfoot td { border: 0; font-weight: 700; padding-top: 6px; }
+        .xl .over { color: #b91c1c; font-size: 11px; }
+        .xl-page + .xl-page { margin-top: 24px; }
+        @@media print {
+            @@page { size: A4 portrait; margin: 12mm; }
+            .sidebar, .topbar, .no-print, .alert { display: none !important; }
+            .main, .content { padding: 0 !important; max-width: none !important; }
+            body { background: #fff; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .card-body { padding: 0 !important; }
+            .xl { font-size: 11px; }
+            .xl thead { display: table-header-group; }
+            .xl tr { break-inside: avoid; }
+            .xl-page + .xl-page { break-before: page; margin-top: 0; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+}
+<div class="no-print">
+    <partial name="_Tabs" />
+    @if (single && first is not null)
+    {
+        <a class="back-link" asp-action="Employee" asp-route-id="@first.Employee.Id" asp-route-year="@year" asp-route-month="@month"><i class="bi bi-arrow-left"></i> @first.Employee.FullName's expenses</a>
+    }
+    else
+    {
+        <a class="back-link" asp-action="Ledgers" asp-route-headId="@head?.Id" asp-route-year="@year" asp-route-month="@month"><i class="bi bi-arrow-left"></i> Ledgers</a>
+    }
+    <div class="page-head">
+        <div><h1>@(single ? $"{head?.Name} register" : $"{head?.Name} registers · {Model.Count} employee(s)")</h1>
+            <p>@span: every slip counted from January up to @upTo.ToString("MMMM yyyy"), and the balance of the limit after it.</p></div>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            @if (single && first is not null)
+            {
+                <a class="btn btn-light border" asp-route-id="@first.Employee.Id" asp-route-headId="@head!.Id" asp-route-year="@prev.Year" asp-route-month="@prev.Month" title="Up to @prev.ToString("MMMM yyyy")"><i class="bi bi-chevron-left"></i></a>
+                <span class="btn btn-light border fw-semibold" style="min-width:150px">Up to @upTo.ToString("MMM yyyy")</span>
+                <a class="btn btn-light border" asp-route-id="@first.Employee.Id" asp-route-headId="@head.Id" asp-route-year="@next.Year" asp-route-month="@next.Month" title="Up to @next.ToString("MMMM yyyy")"><i class="bi bi-chevron-right"></i></a>
+            }
+            <button class="btn btn-primary" onclick="window.print()" disabled="@(Model.Count == 0)"><i class="bi bi-printer me-1"></i>Print / save as PDF</button>
+        </div>
+    </div>
+    @if (single && first is not null)
+    {
+        <ul class="nav nav-pills mb-3 flex-nowrap overflow-auto gap-1">
+            @foreach (var h in heads)
+            {
+                <li class="nav-item"><a class="nav-link text-nowrap @(h.Id == head!.Id ? "active" : "border")" asp-route-id="@first.Employee.Id" asp-route-headId="@h.Id" asp-route-year="@year" asp-route-month="@month">@h.Name</a></li>
+            }
+        </ul>
+    }
+</div>
+
+@foreach (var l in Model)
+{
+    var e = l.Employee;
+    var edit = single && canManage;
+    // Date, particulars, [litres], amount, balance
+    var cols = 4 + (l.InLitres ? 1 : 0);
+    <div class="card xl-page"><div class="card-body xl">
+        <div class="xl-head">
+            @if (company.LogoPath is not null) { <img src="@Url.Action("Logo", "CompanySettings", new { id = company.Id })" alt="" /> }
+            <div class="xl-company">@(company.LegalName ?? company.Name)</div>
+            <div class="xl-title">@l.Head.Name Reimbursement Register</div>
+            <div class="xl-period">@l.PeriodName</div>
+            <div class="xl-printed">printed @DateTime.Now.ToString("dd/MM/yyyy")</div>
+        </div>
+        <div class="xl-who">
+            <dl>
+                <dt>Emp Code :</dt><dd>@e.EmployeeCode</dd>
+                <dt>Emp Name :</dt><dd class="xl-name">@e.FullName.ToUpperInvariant()</dd>
+                <dt>Date of Join :</dt><dd>@e.DateOfJoining.ToString("dd/MM/yyyy")</dd><dt></dt><dd></dd>
+                <dt>Designation :</dt><dd>@(e.Designation?.Title ?? "—")</dd><dt></dt><dd></dd>
+                <dt>Department :</dt><dd>@(e.Department?.Name.ToUpperInvariant() ?? "—")</dd><dt></dt><dd></dd>
+            </dl>
+            <dl class="xl-limit">
+                @if (l.Head.LimitIsGrossSalary) { <dt>Salary :</dt><dd>@(l.Limit is { } sal ? N(sal) : "—")</dd> }
+                <dt>Limit :</dt><dd>@(l.Limit is { } lim ? (l.InLitres ? l.Format(lim) : N(lim)) + (l.Yearly ? "" : " a month") : "No limit")</dd>
+            </dl>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th class="text-center">Date</th><th>Particulars</th>
+                    @if (l.InLitres) { <th class="n">Litres</th> }
+                    <th class="n">Amount</th><th class="n">Balance @(l.InLitres ? "Litres" : "Amount")</th>
+                    @if (single) { <th class="no-print">Paid</th> }
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var p in l.Periods)
+            {
+                if (!l.Yearly)
+                {
+                    <tr class="period"><td colspan="@cols">@p.Name@(p.Limit is { } pl ? $" · limit {l.Format(pl)}" : "")</td>@if (single) { <td class="no-print"></td> }</tr>
+                }
+                foreach (var line in p.Lines)
+                {
+                    var x = line.Slip;
+                    var particulars = x.Notes ?? (x.Reference is { } r ? $"Slip no. {r}" : l.Head.Name);
+                    <tr>
+                        <td class="d">@x.Date.ToString("dd/MM/yyyy")</td>
+                        <td>@particulars.ToUpperInvariant()@if (x.Notes is not null && x.Reference is { } slip) { <span class="text-muted small"> · slip @slip</span> }
+                            @if (x.OverLimitReason is { } why) { <div class="over">Over limit: @why</div> }</td>
+                        @if (l.InLitres) { <td class="n">@(x.Quantity?.ToString("#,0.##") ?? "")</td> }
+                        <td class="n">@N(x.Amount)</td>
+                        <td class="n @(line.LeftAfter < 0 ? "text-danger" : "")">@(line.LeftAfter is { } left ? (l.InLitres ? left.ToString("#,0.##") : N(left)) : "—")</td>
+                        @if (single)
+                        {
+                            <td class="no-print text-nowrap small">
+                                @if (x.ExpensePayout is { } paid) { <span class="text-success">@paid.PaidOn.ToString("dd/MM/yyyy")</span> }
+                                else if (x.FinalSettlementId is not null) { <span>Final settlement</span> }
+                                else { <span class="text-muted">Unpaid</span> @if (edit) { <a asp-action="Edit" asp-route-id="@x.Id" class="ms-1" title="Edit"><i class="bi bi-pencil"></i></a> } }
+                            </td>
+                        }
+                    </tr>
+                }
+            }
+            @if (l.Slips == 0)
+            {
+                <tr><td colspan="@cols" class="text-center text-muted">No @l.Head.Name claimed in @l.PeriodName.</td>@if (single) { <td class="no-print"></td> }</tr>
+            }
+            </tbody>
+            @if (l.Slips > 0)
+            {
+                <tfoot>
+                    <tr>
+                        <td></td><td></td>
+                        @if (l.InLitres) { <td class="n">@l.Litres.ToString("#,0.##")</td> }
+                        <td class="n">@N(l.Amount)</td><td></td>
+                        @if (single) { <td class="no-print small fw-normal">@(l.Unpaid > 0 ? $"{N(l.Unpaid)} unpaid" : "All paid")</td> }
+                    </tr>
+                </tfoot>
+            }
+        </table>
+    </div></div>
+}
+@if (Model.Count == 0) { <div class="empty"><i class="bi bi-journal-text"></i>No @(head?.Name ?? "expense") claimed in @span.</div> }

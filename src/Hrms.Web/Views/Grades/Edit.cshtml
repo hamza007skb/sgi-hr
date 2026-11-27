@@ -1,0 +1,56 @@
+@model Grade
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add grade" : Model.Name;
+    var components = (List<PayComponent>)ViewBag.FixedComponents;
+    var system = (SalarySystem)ViewBag.SalarySystem;
+    var onScales = system == SalarySystem.PayScale;
+}
+<partial name="_SetupTabs" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:760px" id="gradeForm">
+    <div class="card-header"><i class="bi bi-bar-chart-steps"></i> @(Model.Id == 0 ? "New grade" : "Edit grade")</div>
+    <div class="card-body row g-3">
+        <div class="col-md-8"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" placeholder="@(onScales ? "e.g. BPS-17" : "e.g. G5")" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="Level" class="form-label"></label><input asp-for="Level" class="form-control" /></div>
+
+        <div class="col-12"><div class="fw-semibold">@(onScales ? "Pay scale" : "Salary range")</div>
+            <div class="form-text mt-0">@(onScales
+                ? "Basic pay starts at the minimum and rises by one increment a stage, up to the maximum. Written as minimum – increment – maximum."
+                : "A guide shown when salaries are set. Add an annual increment too to make it a pay scale.")</div></div>
+        <div class="col-md-4"><label asp-for="MinSalary" class="form-label">Minimum @(onScales ? "(initial)" : "")</label><input asp-for="MinSalary" class="form-control scale" step="any" /></div>
+        <div class="col-md-4"><label asp-for="AnnualIncrement" class="form-label">Annual increment</label><input asp-for="AnnualIncrement" class="form-control scale" step="any" /><span asp-validation-for="AnnualIncrement" class="field-validation-error"></span></div>
+        <div class="col-md-4"><label asp-for="MaxSalary" class="form-label">Maximum</label><input asp-for="MaxSalary" class="form-control scale" step="any" /><span asp-validation-for="MaxSalary" class="field-validation-error"></span></div>
+        <div class="col-12"><div class="small text-muted" id="scaleSummary"></div></div>
+
+        @if (components.Count > 0)
+        {
+            <div class="col-12 mt-4"><div class="fw-semibold">Standard allowances on this grade</div>
+                <div class="form-text mt-0">For employees on this grade's pay scale, e.g. a conveyance allowance fixed per scale. Leave blank to use the component's own default. An employee's own figure on their salary still wins.</div></div>
+            @foreach (var c in components)
+            {
+                var amount = Model.Allowances.FirstOrDefault(a => a.PayComponentId == c.Id)?.Amount;
+                <div class="col-md-4"><label class="form-label small" for="al-@c.Id">@c.Name <span class="text-muted">(@c.Kind.Humanize().ToLowerInvariant())</span></label>
+                    <input id="al-@c.Id" name="allowances[@c.Id]" type="number" min="0" step="any" class="form-control form-control-sm" value="@(amount?.ToString("0.##"))" placeholder="@Ui.Money(c.DefaultAmount)" /></div>
+            }
+        }
+        <div class="col-12 mt-3"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts {
+    <script>
+        (() => {
+            const f = document.getElementById("gradeForm"), out = document.getElementById("scaleSummary");
+            const fmt = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+            const show = () => {
+                const min = parseFloat(f.MinSalary.value), inc = parseFloat(f.AnnualIncrement.value), max = parseFloat(f.MaxSalary.value);
+                if (!(inc > 0) || isNaN(min) || isNaN(max) || max < min) { out.textContent = ""; return; }
+                const stages = Math.ceil((max - min) / inc);
+                const last = Math.min(min + (stages - 1) * inc, max);
+                out.textContent = `${stages} stages: ${fmt(min)} at the start, ${fmt(min + inc)} after one increment … ${fmt(max)} at the top`
+                    + (stages > 1 && max - last < inc ? ` (the last increment is ${fmt(max - last)}).` : ".");
+            };
+            f.querySelectorAll(".scale").forEach(i => i.addEventListener("input", show));
+            show();
+        })();
+    </script>
+}

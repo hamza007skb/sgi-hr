@@ -1,0 +1,139 @@
+@model (PayrollRun Run, List<Hrms.Web.Services.Payroll.PayrollService.DeductionRow> Rows)
+@{
+    var run = Model.Run;
+    var company = (Company)ViewBag.Company;
+    var all = ViewBag.All is true;
+    var again = run.Status != PayrollRunStatus.Draft;
+    ViewData["Title"] = $"{(again ? "Recalculate" : "Calculate")} payroll {run.PeriodStart:MMMM yyyy}";
+    // Who loses pay for attendance, or had a figure chosen; everyone else is paid in full either way.
+    var affected = Model.Rows.Where(r => r.Attendance.AttendanceUnpaidDays > 0 || r.Chosen is not null).ToList();
+    var shown = all ? Model.Rows : affected;
+    var lateRule = company.LatesPerDayDeducted > 0 ? $"every {company.LatesPerDayDeducted} late arrivals count as one day" : null;
+}
+<partial name="_Tabs" />
+<a class="back-link" asp-action="Run" asp-route-id="@run.Id"><i class="bi bi-arrow-left"></i>Back to @run.PeriodStart.ToString("MMMM yyyy")</a>
+<div class="page-head"><div><h1>@(again ? "Recalculate" : "Calculate") payroll · @run.PeriodStart.ToString("MMMM yyyy")</h1>
+    <p>Choose whether pay is cut for absences, unpaid leave and late arrivals, and by how much, then calculate.</p></div></div>
+
+<form asp-action="Calculate" asp-route-id="@run.Id" method="post" id="calcForm">
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-calendar-x"></i> Deduct salary for attendance?</div>
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-6"><label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block">
+                    <input class="form-check-input" type="radio" name="deduct" value="true" checked="@run.DeductAttendance" />
+                    <span class="fw-semibold">Yes, deduct</span>
+                    <span class="d-block small text-muted">Pay is cut for the days below. Change any figure to deduct more or less.</span></label></div>
+                <div class="col-md-6"><label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block">
+                    <input class="form-check-input" type="radio" name="deduct" value="false" checked="@(!run.DeductAttendance)" />
+                    <span class="fw-semibold">No, pay in full</span>
+                    <span class="d-block small text-muted">Everyone is paid for every day they were employed this month, whatever their attendance.</span></label></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3" id="deductCard">
+        <div class="card-header justify-content-between flex-wrap gap-2">
+            <span><i class="bi bi-person-lines-fill"></i> How much to deduct</span>
+            <span class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-light border" data-fill="attendance">Use attendance for everyone</button>
+                <button type="button" class="btn btn-sm btn-light border" data-fill="zero">Deduct nothing for everyone</button>
+            </span>
+        </div>
+        @if (shown.Count == 0)
+        {
+            <div class="card-body text-muted"><i class="bi bi-check-circle me-1 text-success"></i>Nobody has absences, unpaid leave or late penalties this month, so there is nothing to deduct.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr>
+                        <th>Employee</th>
+                        <th class="text-end">Absent</th><th class="text-end">Unpaid leave</th><th class="text-end">Late</th>
+                        <th class="text-end">Attendance says</th>
+                        <th class="text-end" style="width:140px">Deduct (days)</th>
+                        <th class="text-end">≈ Amount</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var r in shown)
+                    {
+                        var a = r.Attendance;
+                        var value = r.Chosen ?? a.AttendanceUnpaidDays;
+                        <tr data-per-day="@(r.PerDay?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")">
+                            <td><span class="person-name">@r.Employee.FullName</span>
+                                <div class="person-sub">@r.Employee.EmployeeCode@(r.Employee.Department is null ? "" : $" · {r.Employee.Department.Name}")</div></td>
+                            <td class="text-end">@(a.AbsentDays > 0 ? a.AbsentDays.ToString("0.#") : "–")</td>
+                            <td class="text-end">@(a.UnpaidLeaveDays > 0 ? a.UnpaidLeaveDays.ToString("0.#") : "–")</td>
+                            <td class="text-end">@(a.LateDays > 0 ? $"{a.LateDays}×" : "–")@(a.LatePenaltyDays > 0 ? $" = {a.LatePenaltyDays:0.##} d" : "")</td>
+                            <td class="text-end fw-semibold">@a.AttendanceUnpaidDays.ToString("0.##")</td>
+                            <td class="text-end">
+                                <input type="number" name="days[@r.Employee.Id]" value="@value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" data-attendance="@a.AttendanceUnpaidDays.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
+                                       min="0" max="@a.EmployedDays.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" step="0.5" class="form-control form-control-sm text-end deduct-days" required />
+                                @if (r.Chosen is not null) { <div class="small text-muted mt-1">changed by hand</div> }
+                            </td>
+                            <td class="text-end text-nowrap deduct-amount">@(r.PerDay is null ? "no salary" : "")</td>
+                        </tr>
+                    }
+                    </tbody>
+                    @if (shown.Count > 1)
+                    {
+                        <tfoot><tr class="fw-semibold"><td colspan="6" class="text-end">Total ≈</td><td class="text-end text-nowrap" id="deductTotal"></td></tr></tfoot>
+                    }
+                </table>
+            </div>
+        }
+        <div class="card-body small text-muted border-top">
+            Amounts are an estimate (monthly gross ÷ @Model.Rows.FirstOrDefault()?.Attendance.DaysInPeriod.ToString("0") days per day); the payslip works out the exact figure from the pay components that follow attendance.
+            @if (lateRule is not null) { <span>Late arrivals: @lateRule.</span> }
+            @if (all)
+            {
+                <a asp-route-id="@run.Id">Show only people with unpaid days</a>
+            }
+            else if (Model.Rows.Count > affected.Count)
+            {
+                <span>@(Model.Rows.Count - affected.Count) others have no unpaid days. <a asp-route-id="@run.Id" asp-route-all="true">Show everyone</a> to deduct for someone attendance doesn't show.</span>
+            }
+        </div>
+    </div>
+
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary"><i class="bi bi-calculator me-1"></i>@(again ? "Recalculate payroll" : "Calculate payroll")</button>
+        <a class="btn btn-light" asp-action="Run" asp-route-id="@run.Id">Cancel</a>
+    </div>
+</form>
+
+@section Scripts {
+<script>
+(() => {
+    const form = document.getElementById("calcForm");
+    const card = document.getElementById("deductCard");
+    const inputs = [...form.querySelectorAll(".deduct-days")];
+    const money = v => v.toLocaleString(undefined, { maximumFractionDigits: 0 });
+    function refresh() {
+        const deduct = form.querySelector("input[name=deduct]:checked").value === "true";
+        // Switched off: the figures stay as they were (not posted), and the table shows it doesn't apply.
+        card.classList.toggle("opacity-50", !deduct);
+        inputs.forEach(i => i.disabled = !deduct);
+        card.querySelectorAll("[data-fill]").forEach(b => b.disabled = !deduct);
+        let total = 0;
+        inputs.forEach(i => {
+            const row = i.closest("tr"), perDay = parseFloat(row.dataset.perDay), days = parseFloat(i.value) || 0;
+            if (isNaN(perDay)) return;
+            const amount = perDay * days;
+            total += amount;
+            row.querySelector(".deduct-amount").textContent = days > 0 ? money(amount) : "–";
+        });
+        const t = document.getElementById("deductTotal");
+        if (t) t.textContent = money(total);
+    }
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    card.querySelectorAll("[data-fill]").forEach(b => b.addEventListener("click", () => {
+        inputs.forEach(i => i.value = b.dataset.fill === "zero" ? 0 : i.dataset.attendance);
+        refresh();
+    }));
+    refresh();
+})();
+</script>
+}

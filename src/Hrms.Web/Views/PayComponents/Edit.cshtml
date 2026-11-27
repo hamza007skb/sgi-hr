@@ -1,0 +1,53 @@
+@model PayComponent
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Add pay component" : Model.Name;
+    IEnumerable<dynamic> codes = ViewBag.Codes;
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:900px" id="componentForm">
+    <div class="card-header"><i class="bi bi-sliders"></i> @(Model.Id == 0 ? "New pay component" : "Edit pay component")</div>
+    <div class="card-body row g-3">
+        <div asp-validation-summary="All" class="alert alert-danger"></div>
+        <div class="col-md-6"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" /></div>
+        <div class="col-md-3"><label asp-for="Code" class="form-label req"></label><input asp-for="Code" class="form-control text-uppercase" /><div class="form-text">Used in formulas.</div></div>
+        <div class="col-md-3"><label asp-for="DisplayOrder" class="form-label">Order on payslip</label><input asp-for="DisplayOrder" class="form-control" /></div>
+        <div class="col-md-6"><label asp-for="Kind" class="form-label"></label><select asp-for="Kind" class="form-select" asp-items="Ui.EnumOptions<ComponentKind>(Model.Kind)"></select></div>
+        <div class="col-md-6"><label asp-for="Calculation" class="form-label"></label><select asp-for="Calculation" class="form-select" asp-items="Ui.EnumOptions<ComponentCalculation>(Model.Calculation)"></select></div>
+
+        <div class="col-md-6 calc calc-1"><label asp-for="DefaultAmount" class="form-label">Default amount</label><input asp-for="DefaultAmount" class="form-control" step="0.01" /><div class="form-text">Each employee's salary can set their own figure.</div></div>
+        <div class="col-md-3 calc calc-2"><label asp-for="Percentage" class="form-label">Percentage</label><div class="input-group"><input asp-for="Percentage" asp-format="{0:0.###}" class="form-control" type="number" min="0" step="0.001" /><span class="input-group-text">%</span></div><span asp-validation-for="Percentage" class="field-validation-error"></span><div class="form-text">Up to 3 decimals, e.g. 8.333</div></div>
+        <div class="col-md-3 calc calc-2"><label asp-for="BaseCode" class="form-label">of</label>
+            <select asp-for="BaseCode" class="form-select"><option value="GROSS">GROSS (gross salary)</option>@foreach (var c in codes) { <option value="@c.Code">@c.Code — @c.Name</option> }</select></div>
+        <div class="col-12 calc calc-3"><label asp-for="FormulaText" class="form-label">Formula</label><textarea asp-for="FormulaText" class="form-control font-monospace" rows="2" placeholder="e.g. ROUND(BASIC_EARNED * 0.0833)"></textarea>
+            <div class="form-text">Components you can use: @foreach (var c in codes) { <code class="me-1">@c.Code</code> } plus GROSS, OT_HOURS, PAYABLE_DAYS… (see the list on the components page).</div></div>
+        <div class="col-12 calc calc-4"><div class="alert alert-info small mb-0">Worked out each month from the tax table in force, on the month's taxable earnings (annualised).</div></div>
+
+        <div class="col-md-6"><label asp-for="AppliesTo" class="form-label">Applies to</label>
+            <select asp-for="AppliesTo" class="form-select">
+                <option value="1">Everyone</option>
+                <option value="2">EOBI members only ("Allow EOBI" on the employee)</option>
+                <option value="3">Provident fund members only ("Allow provident fund" on the employee)</option>
+            </select>
+            <div class="form-text">For EOBI and provident fund lines, including the employer's share.</div></div>
+
+        <div class="col-12 d-flex flex-wrap gap-4">
+            <div class="form-check form-switch earning-only"><input asp-for="IsTaxable" class="form-check-input" role="switch" /><label asp-for="IsTaxable" class="form-check-label">Taxable</label></div>
+            <div class="form-check form-switch"><input asp-for="ProrateByAttendance" class="form-check-input" role="switch" /><label asp-for="ProrateByAttendance" class="form-check-label">Reduce for unpaid days</label></div>
+            <div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active</label></div>
+        </div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts {
+    <script>
+        (() => {
+            const f = document.getElementById("componentForm");
+            const sync = () => {
+                const calc = f.Calculation.value, kind = f.Kind.value;
+                f.querySelectorAll(".calc").forEach(el => el.style.display = el.classList.contains("calc-" + calc) ? "" : "none");
+                f.querySelectorAll(".earning-only").forEach(el => el.style.display = kind === "1" ? "" : "none");
+            };
+            f.Calculation.addEventListener("change", sync); f.Kind.addEventListener("change", sync); sync();
+        })();
+    </script>
+}

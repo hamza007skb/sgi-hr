@@ -1,0 +1,64 @@
+@model BiometricDevice
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Register device" : Model.Name;
+    var pull = Model.Connection == DeviceConnection.Pull;
+}
+<partial name="_SetupTabs" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i>Back to biometric devices</a>
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card" style="max-width:760px" id="deviceForm">
+    <div class="card-header"><i class="bi bi-fingerprint"></i> @(Model.Id == 0 ? "Register a device" : "Edit device")</div>
+    <div class="card-body row g-3">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger col-12 mb-0"></div>
+        <div class="col-md-6"><label asp-for="Name" class="form-label req"></label><input asp-for="Name" class="form-control" placeholder="e.g. Head office main door" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+        <div class="col-md-6"><label asp-for="BranchId" class="form-label">Branch</label><select asp-for="BranchId" class="form-select" asp-items="ViewBag.Branches"><option value="">—</option></select></div>
+
+        <div class="col-12">
+            <label class="form-label">How punches reach HRMS</label>
+            <div class="row g-2">
+                <div class="col-md-6"><label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block">
+                    <input class="form-check-input" type="radio" name="Connection" value="@DeviceConnection.Pull" checked="@pull" />
+                    <span class="fw-semibold">HRMS reads the device</span>
+                    <span class="d-block small text-muted">For devices without a Cloud Server / ADMS menu (most standard ZKTeco terminals). HRMS connects every 5 minutes over the network, on port 4370.</span></label></div>
+                <div class="col-md-6"><label class="form-check border rounded-3 px-3 py-2 ps-5 h-100 d-block">
+                    <input class="form-check-input" type="radio" name="Connection" value="@DeviceConnection.Push" checked="@(!pull)" />
+                    <span class="fw-semibold">The device sends them</span>
+                    <span class="d-block small text-muted">For devices with <em>Comm. → Cloud Server Setting</em> (ADMS), pointed at this server.</span></label></div>
+            </div>
+        </div>
+
+        <div class="col-12 pull-only">
+            <div class="row g-3">
+                <div class="col-md-5"><label asp-for="IpAddress" class="form-label req">Device IP address</label><input asp-for="IpAddress" class="form-control" placeholder="e.g. 192.168.11.156" />
+                    <div class="form-text">On the device: <em>Comm. → Ethernet → IP Address</em>.</div><span asp-validation-for="IpAddress" class="field-validation-error"></span></div>
+                <div class="col-md-3"><label asp-for="Port" class="form-label">Port</label><input asp-for="Port" class="form-control" type="number" min="1" max="65535" />
+                    <div class="form-text"><em>TCP COMM. Port</em>, usually 4370.</div><span asp-validation-for="Port" class="field-validation-error"></span></div>
+                <div class="col-md-4"><label asp-for="CommKey" class="form-label">Comm key</label><input asp-for="CommKey" class="form-control" type="number" min="0" />
+                    <div class="form-text"><em>Comm. → PC Connection</em>; 0 if none.</div><span asp-validation-for="CommKey" class="field-validation-error"></span></div>
+                <div class="col-md-5"><label asp-for="PullFrom" class="form-label">Take punches from</label><input asp-for="PullFrom" class="form-control" type="date" />
+                    <div class="form-text">Older records stay on the device. Blank takes its whole history.</div></div>
+            </div>
+        </div>
+
+        <div class="col-md-6"><label asp-for="SerialNumber" class="form-label">Serial number <span class="push-only text-danger">*</span></label><input asp-for="SerialNumber" class="form-control" />
+            <div class="form-text"><span class="pull-only">Leave blank: HRMS reads it from the device when you save.</span><span class="push-only">The device identifies itself with it (<em>System Info → Device Info</em>).</span></div>
+            <span asp-validation-for="SerialNumber" class="field-validation-error"></span></div>
+        <div class="col-md-6 push-only"><label asp-for="AllowedIpAddress" class="form-label">Only accept data from IP</label><input asp-for="AllowedIpAddress" class="form-control" placeholder="Optional, e.g. 203.0.113.10" />
+            @if (Model.LastSeenIp is not null) { <div class="form-text">Last contact came from <code>@Model.LastSeenIp</code>.</div> }</div>
+        <div class="col-12"><div class="form-check form-switch"><input asp-for="IsActive" class="form-check-input" role="switch" /><label asp-for="IsActive" class="form-check-label">Active (accept punches from this device)</label></div></div>
+    </div>
+    <div class="card-body border-top d-flex gap-2"><button class="btn btn-primary">Save</button><a class="btn btn-light" asp-action="Index">Cancel</a></div>
+</form>
+@section Scripts {
+<script>
+(() => {
+    const form = document.getElementById("deviceForm");
+    const show = () => {
+        const pull = form.querySelector("input[name=Connection]:checked").value === "@DeviceConnection.Pull";
+        form.querySelectorAll(".pull-only").forEach(e => e.hidden = !pull);
+        form.querySelectorAll(".push-only").forEach(e => e.hidden = pull);
+    };
+    form.addEventListener("change", show);
+    show();
+})();
+</script>
+}

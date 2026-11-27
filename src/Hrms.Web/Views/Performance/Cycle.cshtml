@@ -1,0 +1,130 @@
+@model AppraisalCycle
+@{
+    ViewData["Title"] = Model.Name;
+    var counts = (Dictionary<AppraisalStage, int>)ViewBag.StageCounts;
+    var scale = (List<RatingLevel>)ViewBag.Scale;
+    var stage = ViewBag.Stage as AppraisalStage?;
+    var canManage = Access.Can(Permissions.PerformanceManage);
+    var canApprove = Access.Can(Permissions.PerformanceApprove);
+    var total = counts.Values.Sum();
+    int toApply = ViewBag.ToApply;
+    var addable = Model.Status is CycleStatus.Draft or CycleStatus.Open;
+    var addDepartments = new SelectList(((SelectList)ViewBag.Departments).Items, "Id", "Name");
+}
+<partial name="_Tabs" />
+<a class="back-link" asp-action="Index"><i class="bi bi-arrow-left"></i> Review cycles</a>
+<div class="page-head">
+    <div>
+        <h1>@Model.Name <span class="badge @PerfUi.CycleBadge(Model.Status) align-middle fs-6">@Model.Status.Humanize()</span></h1>
+        <p>@Model.Type.Humanize() · @Ui.Date(Model.PeriodStart) – @Ui.Date(Model.PeriodEnd) · <strong>@Model.AppraisalTemplate?.Name</strong> form
+            @if (Model.GoalSettingDue is not null) { <span> · goals by @Ui.Date(Model.GoalSettingDue)</span> }
+            @if (Model.SelfReviewDue is not null) { <span> · self-reviews by @Ui.Date(Model.SelfReviewDue)</span> }
+            @if (Model.ManagerReviewDue is not null) { <span> · manager reviews by @Ui.Date(Model.ManagerReviewDue)</span> }</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (Model.Status != CycleStatus.Draft) { <a class="btn btn-light border" asp-action="Calibration" asp-route-id="@Model.Id"><i class="bi bi-sliders me-1"></i>Calibration</a> }
+        <a class="btn btn-light border" asp-action="Export" asp-route-id="@Model.Id"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+        @if (canManage && Model.Status != CycleStatus.Closed) { <a class="btn btn-light border" asp-action="EditCycle" asp-route-id="@Model.Id"><i class="bi bi-pencil me-1"></i>Edit</a> }
+        @if (canManage && Model.Status == CycleStatus.Draft)
+        {
+            <form asp-action="Launch" asp-route-id="@Model.Id" method="post" data-confirm="Launch @Model.Name? Everyone in it will be emailed and asked to @(Model.StartWithGoalSetting ? "agree their goals" : "start their self-review")."><button class="btn btn-primary" @(total == 0 ? "disabled" : "")><i class="bi bi-rocket-takeoff me-1"></i>Launch</button></form>
+        }
+        @if (canManage && Model.Status == CycleStatus.Open && counts.GetValueOrDefault(AppraisalStage.GoalSetting) > 0)
+        {
+            <form asp-action="StartReviews" asp-route-id="@Model.Id" method="post" data-confirm="Close goal setting and open the reviews for everyone whose goals are agreed?"><button class="btn btn-primary"><i class="bi bi-play-circle me-1"></i>Start reviews</button></form>
+        }
+        @if (canManage && Model.Status == CycleStatus.Released)
+        {
+            <form asp-action="Close" asp-route-id="@Model.Id" method="post" data-confirm="Close @Model.Name? It becomes read-only."><button class="btn btn-dark"><i class="bi bi-lock me-1"></i>Close cycle</button></form>
+        }
+    </div>
+</div>
+
+@if (Model.Status == CycleStatus.Draft)
+{
+    <div class="alert alert-secondary small"><i class="bi bi-info-circle me-1"></i>Draft: nobody has been told anything yet. Add the people to be appraised (reviewers come from each person's <em>Reports to</em>), check them below, then <strong>Launch</strong>.</div>
+}
+@if (toApply > 0 && canApprove)
+{
+    <div class="card mb-3 border-success">
+        <div class="card-body d-flex flex-wrap gap-3 align-items-center">
+            <i class="bi bi-graph-up-arrow fs-3 text-success"></i>
+            <div class="flex-grow-1"><div class="fw-semibold">@toApply released increment(s) waiting to be applied</div>
+                <div class="small text-muted">Each becomes a dated salary revision for people on individual salaries, so payroll picks it up. People on a pay scale are listed and skipped.</div></div>
+            @if (ViewBag.CanApplyIncrements)
+            {
+                <form asp-action="ApplyIncrements" asp-route-id="@Model.Id" method="post" class="d-flex gap-2 align-items-center" data-confirm="Revise the salaries of everyone with a released increment?">
+                    <label class="small text-nowrap">Effective from</label>
+                    <input type="date" name="effectiveFrom" class="form-control" value="@((Model.IncrementEffectiveFrom ?? Model.PeriodEnd.AddDays(1)).ToString("yyyy-MM-dd"))" required />
+                    <button class="btn btn-success text-nowrap">Apply increments</button>
+                </form>
+            }
+            else { <span class="small text-muted">Needs Salaries: Manage as well.</span> }
+        </div>
+    </div>
+}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a class="btn btn-sm @(stage is null ? "btn-primary" : "btn-light border")" asp-route-id="@Model.Id" asp-route-departmentId="@ViewBag.DepartmentId">Everyone <span class="badge text-bg-light ms-1">@total</span></a>
+    @foreach (var s in Enum.GetValues<AppraisalStage>().Where(counts.ContainsKey))
+    {
+        <a class="btn btn-sm @(stage == s ? "btn-primary" : "btn-light border")" asp-route-id="@Model.Id" asp-route-stage="@s" asp-route-departmentId="@ViewBag.DepartmentId">@PerfUi.StageLabel(s) <span class="badge text-bg-light ms-1">@counts[s]</span></a>
+    }
+    <form method="get" class="ms-auto d-flex gap-2">
+        <input type="hidden" name="stage" value="@stage" />
+        <select name="departmentId" asp-items="ViewBag.Departments" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">All departments</option></select>
+        <input name="q" value="@ViewBag.Q" class="form-control form-control-sm" placeholder="Search" />
+    </form>
+</div>
+
+<div class="card mb-3">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Employee</th><th>Reviewer</th><th>Form</th><th>Stage</th><th class="text-end">Self</th><th class="text-end">Manager</th><th>Final rating</th><th class="text-end">Increment</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var a in Model.Appraisals)
+            {
+                var e = a.Employee!;
+                <tr class="row-link" data-href="@Url.Action("Appraisal", "MyPerformance", new { id = a.Id })">
+                    <td><div class="person">@Html.Avatar(e, "avatar-sm")<div><div class="person-name">@e.FullName</div><div class="person-sub">@e.EmployeeCode · @(e.Designation?.Title ?? "—") · @(e.Department?.Name ?? "—")</div></div></div></td>
+                    <td>@(a.Reviewer?.FullName ?? "HR")</td>
+                    <td class="small">@a.AppraisalTemplate?.Name</td>
+                    <td class="text-nowrap"><span class="badge @PerfUi.StageBadge(a.Stage)">@PerfUi.StageLabel(a.Stage)</span>
+                        @if (a.ReturnNote is not null && a.Stage < AppraisalStage.HrReview) { <i class="bi bi-arrow-return-left text-warning" title="Sent back: @a.ReturnNote"></i> }
+                        @if (a.EmployeeAgrees == false) { <i class="bi bi-exclamation-octagon text-danger" title="Disagrees: @a.EmployeeResponse"></i> }</td>
+                    <td class="text-end">@PerfUi.Score(a.SelfScore)</td>
+                    <td class="text-end">@PerfUi.Score(a.ManagerScore)</td>
+                    <td>@PerfUi.Rating(a.FinalRating, scale)@if (a.CalibrationReason is not null) { <i class="bi bi-sliders ms-1 text-muted" title="Calibrated: @a.CalibrationReason"></i> }</td>
+                    <td class="text-end text-nowrap">@(a.IncrementPercent is { } inc ? $"{inc:0.##}%" : "—")@if (a.IncrementAppliedAtUtc is not null) { <i class="bi bi-check2-circle text-success ms-1" title="Applied to salary"></i> }</td>
+                    <td class="text-end text-nowrap">
+                        @if (canManage && Model.Status != CycleStatus.Closed && a.Stage < AppraisalStage.Released)
+                        {
+                            <a class="btn btn-sm btn-light" asp-action="Participant" asp-route-id="@a.Id" title="Reviewers and form"><i class="bi bi-person-gear"></i></a>
+                        }
+                        @if (canManage && a.Stage == AppraisalStage.GoalSetting)
+                        {
+                            <form asp-action="RemoveParticipant" asp-route-id="@a.Id" method="post" class="d-inline" data-confirm="Remove @e.FullName from this cycle?"><button class="btn btn-sm btn-light text-danger" title="Remove"><i class="bi bi-x-lg"></i></button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Model.Appraisals.Count == 0) { <div class="empty"><i class="bi bi-people"></i>@(total == 0 ? "Nobody is in this cycle yet." : "Nobody matches.")</div> }
+    </div>
+</div>
+
+@if (canManage && addable)
+{
+    <form asp-action="AddParticipants" asp-route-id="@Model.Id" method="post" class="card">
+        <div class="card-header"><i class="bi bi-person-plus"></i> Add people</div>
+        <div class="card-body row g-3 align-items-end">
+            <div class="col-md-3"><label class="form-label">Department</label><select name="departmentId" asp-items="addDepartments" class="form-select"><option value="">All</option></select></div>
+            <div class="col-md-3"><label class="form-label">Branch</label><select name="branchId" asp-items="ViewBag.Branches" class="form-select"><option value="">All</option></select></div>
+            <div class="col-md-2"><label class="form-label">Employment</label><select name="employmentType" asp-items="Ui.EnumOptions<EmploymentType>(null)" class="form-select"><option value="">Any</option></select></div>
+            <div class="col-md-2"><label class="form-label">Joined on or before</label><input type="date" name="joinedBy" class="form-control" value="@Model.PeriodEnd.AddMonths(-3).ToString("yyyy-MM-dd")" /></div>
+            <div class="col-md-2"><button class="btn btn-primary w-100"><i class="bi bi-plus-lg me-1"></i>Add</button></div>
+            <div class="col-12 form-text mt-0">Adds every current employee who matches and isn't in the cycle yet, with the cycle's form. The default joining date leaves out people with under three months in the period. @(Model.Status == CycleStatus.Open ? "The cycle is open, so people added now start straight away." : "")</div>
+        </div>
+    </form>
+}

@@ -1,0 +1,56 @@
+@model List<TaxTable>
+@{
+    ViewData["Title"] = "Tax tables";
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var inForce = Model.Where(t => t.EffectiveFrom <= today).OrderByDescending(t => t.EffectiveFrom).FirstOrDefault();
+}
+<partial name="~/Views/Payroll/_Tabs.cshtml" />
+<div class="page-head">
+    <div><h1>Income-tax tables</h1><p>Annual brackets. Each month's tax is the annual tax on that month's taxable pay × the table's months of pay (12, or 16 with four bonuses), divided by the months it is deducted over.</p></div>
+    <a class="btn btn-primary" asp-action="Edit"><i class="bi bi-plus-lg me-1"></i> Add table</a>
+</div>
+<div class="alert alert-light border small"><i class="bi bi-shield-exclamation me-1"></i> Tax law is yours to enter and keep current. When the law changes, add a new table from the date it takes effect rather than editing the old one, so past payroll stays explainable.</div>
+@foreach (var t in Model)
+{
+    <div class="card mb-3">
+        <div class="card-header justify-content-between flex-wrap">
+            <span><i class="bi bi-percent"></i> @t.Name <span class="text-muted fw-normal">from @Ui.Date(t.EffectiveFrom)</span> @if (t == inForce) { <span class="badge text-bg-success ms-1">In force</span> }
+                <span class="badge text-bg-light border fw-normal ms-1" title="Annual income = monthly taxable pay × @t.IncomeMonths; the tax is deducted over @t.DeductionMonths months">× @t.IncomeMonths months · deducted over @t.DeductionMonths</span></span>
+            <span class="d-flex gap-2">
+                <a class="btn btn-sm btn-light border" asp-action="Edit" asp-route-id="@t.Id">Edit</a>
+                <form asp-action="Delete" asp-route-id="@t.Id" method="post" data-confirm="Delete @t.Name?"><button class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></button></form>
+            </span>
+        </div>
+        <div class="row g-0">
+            <div class="col-lg-8">
+                <table class="table mb-0">
+                    <thead><tr><th class="text-end">Annual income from</th><th class="text-end">to</th><th class="text-end">Fixed tax</th><th class="text-end">+ rate on excess</th></tr></thead>
+                    <tbody>
+                    @foreach (var b in t.Brackets.OrderBy(b => b.From))
+                    {
+                        <tr><td class="text-end">@Ui.Money(b.From)</td><td class="text-end">@(b.To is null ? "and above" : Ui.Money(b.To))</td><td class="text-end">@Ui.Money(b.FixedAmount)</td><td class="text-end">@b.RatePercent.ToString("0.##")%</td></tr>
+                    }
+                    </tbody>
+                </table>
+                @if (t.Notes is not null) { <div class="small text-muted p-3">@t.Notes</div> }
+            </div>
+            <div class="col-lg-4 border-start p-3">
+                <label class="form-label small" for="try-@t.Id">Try a monthly taxable income</label>
+                <input id="try-@t.Id" type="number" class="form-control form-control-sm try-tax" data-id="@t.Id" placeholder="e.g. 150000" />
+                <div class="small mt-2 text-muted" id="try-out-@t.Id"></div>
+            </div>
+        </div>
+    </div>
+}
+@if (Model.Count == 0) { <div class="card"><div class="empty"><i class="bi bi-percent"></i>No tax table yet, so payroll deducts no income tax.</div></div> }
+@section Scripts {
+    <script>
+        document.querySelectorAll(".try-tax").forEach(input => input.addEventListener("input", async () => {
+            const out = document.getElementById("try-out-" + input.dataset.id);
+            if (!input.value) { out.textContent = ""; return; }
+            const r = await (await fetch(`@Url.Action("Try")/${input.dataset.id}?monthly=${encodeURIComponent(input.value)}`)).json();
+            const f = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+            out.innerHTML = `${f(input.value)} × ${r.incomeMonths} months = annual income ${f(r.annualIncome)} → annual tax <strong>${f(r.annualTax)}</strong><br/>Monthly deduction (÷ ${r.deductionMonths}) <strong>${f(r.monthlyTax)}</strong>`;
+        }));
+    </script>
+}
